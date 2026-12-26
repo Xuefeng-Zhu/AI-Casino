@@ -1,0 +1,25 @@
+/* Opponent picker. Extends .pt-dialog and .bj-close. */
+.pt.bj .neon-seats .bj-close { width: 44px; height: 44px; }
+.neon-seats .ns-list { display: grid; gap: 14px; margin: 0 4px 1em; }
+.neon-seats .ns-seat {
+  display: grid; gap: .4em; min-width: 0; min-height: 48px; padding: .55em .6em .7em; text-align: left;
+  background: #fff8e2; color: var(--ink); box-shadow: inset 0 -5px #e2c48c, 0 0 0 3px #a8621d;
+}
+.neon-seats .ns-seat:hover { background: #fffdf0; }
+.neon-seats .ns-seat:active { transform: translateY(3px); }
+.neon-seats .ns-seat[aria-pressed='true'] { background: #ffdc7a; box-shadow: inset 0 -5px #f0b440, 0 0 0 4px #a01f3c; }
+.neon-seats :focus-visible { outline-color: #12646a; outline-offset: 4px; }
+.neon-seats .ns-name { display: flex; align-items: center; justify-content: space-between; gap: .5em; min-width: 0; }
+.neon-seats .ns-name strong { min-width: 0; font-size: 1.2em; overflow-wrap: anywhere; }
+.neon-seats .ns-name em { flex: none; padding: .1em .45em .15em; background: #a01f3c; color: var(--cream); font-size: .85em; font-style: normal; line-height: 1; }
+.neon-seats .ns-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.neon-seats .ns-counts span { padding: .2em .15em .3em; background: #14654f; color: var(--cream); font-size: .9em; line-height: 1; text-align: center; }
+.neon-seats .ns-counts .stand { background: #a01f3c; }
+.neon-seats .ns-counts .double { background: #84490f; }
+.neon-seats .ns-seat small { font-size: .9em; line-height: 1.1; }
+.neon-seats .ns-note { margin: 0; font-size: .9em; }
+
+@media (min-width: 600px) {
+  .neon-seats .ns-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+  .neon-seats .ns-seat { align-content: space-between; }
+}

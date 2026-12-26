@@ -1,0 +1,94 @@
+/* Game mat */
+.play-mat {
+  margin-top: 22px; padding: clamp(18px, 3vw, 40px);
+  border-radius: 16px; outline: 1.5px solid #dda63a; outline-offset: -9px;
+  background: #064223 var(--grain); color: var(--bg);
+}
+.play-mat :focus-visible { outline-color: #f0c45c; }
+.play-mat h1:focus, .play-mat h2:focus, .play-empty h1:focus { outline: none; }
+.play-head { display: flex; align-items: center; gap: 18px; }
+.play-head > div { flex: 1; min-width: 0; }
+.play-head h1 { margin: 0; font-size: clamp(29px, 4vw, 50px); letter-spacing: -.02em; }
+.play-head p { margin: 6px 0 0; }
+.play-source { padding: 4px 10px; border: 1px solid #dda63a; border-radius: 4px; font: 13px/1.4 var(--mono); }
+
+.play-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin: 26px 0; }
+.play-cards article {
+  display: flex; flex-direction: column; min-width: 0; padding: 20px 22px;
+  border: 1.5px solid var(--ink); border-radius: 10px;
+  background: var(--bg); color: var(--ink);
+}
+.play-cards .is-modified { background: #f3d9a4; }
+.play-cards h2 { margin: 0; font-size: 25px; }
+.play-prompt { flex: 1; margin: 12px 0 20px; }
+.play-prompt mark { padding: 0 2px; background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -3px var(--bad); }
+.play-cards footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 52px; padding-top: 12px; border-top: 1px solid var(--accent);
+}
+.play-hidden { font-size: 24px; }
+
+/* Prediction */
+.play-call { text-align: center; }
+.play-call h2 { margin: 0 0 14px; font-size: 24px; }
+.play-call p { margin: 14px 0 0; }
+.play-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.play-picks button {
+  display: grid; gap: 2px; min-height: 68px; padding: 10px;
+  border: 1.5px solid var(--bg); border-radius: 8px; background: transparent;
+}
+.play-picks button:hover:not(:disabled) { background: var(--bg); color: var(--ink); }
+.play-picks b { font-size: 20px; }
+.play-call .play-failed { font-weight: 700; color: #ffc3b5; }
+
+/* Reveal */
+.play-result {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px 24px;
+  padding: 20px 22px; border-radius: 10px; background: var(--panel); color: var(--ink);
+}
+.play-result h2 { margin: 0; font-size: 29px; }
+.play-result p { margin: 6px 0 0; }
+.play-mat .play-result :focus-visible { outline-color: var(--bad); }
+.play-gain { color: var(--good); font: 800 40px/1 var(--heading); }
+.play-gain small { font-size: 18px; }
+.play-gain.is-loss, .play-delta.is-loss { color: var(--bad); }
+.play-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.play-result .play-actions { grid-column: 1 / -1; }
+
+/* Empty and complete */
+.play-empty { display: grid; justify-items: center; padding: 72px 0; text-align: center; }
+.play-empty h1 { margin: 20px 0 0; font-size: clamp(30px, 4vw, 46px); }
+.play-empty p { max-width: 34em; margin: 10px 0 22px; }
+.play-empty .play-actions { justify-content: center; }
+
+/* History */
+.play-rounds header { padding: 34px 0 18px; }
+.play-rounds h1 { margin: 0; font-size: clamp(32px, 4.5vw, 54px); }
+.play-rounds header p { margin: 8px 0 0; }
+.play-rounds ol { margin: 0; padding: 0; list-style: none; border-top: 1.5px solid var(--accent); }
+.play-rounds li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 140px 140px 64px; align-items: center; gap: 12px 20px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
+}
+.play-row-case { display: grid; gap: 2px; min-width: 0; }
+.play-row-case a, .play-row-case > b { font: 750 21px/1.25 var(--heading); }
+.play-row-case span { color: var(--muted); font-size: 15px; }
+.play-row-case time { color: var(--muted); font: 13px/1.5 var(--mono); }
+.play-row-call { display: grid; gap: 2px; }
+.play-row-call small { color: var(--muted); font-size: 14px; }
+.play-delta { color: var(--good); font-size: 23px; text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .play-head { flex-wrap: wrap; gap: 12px; }
+  .play-head > div { flex: 1 1 200px; }
+  .play-cards { grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 20px 0; }
+  .play-picks { grid-template-columns: 1fr; gap: 10px; }
+  .play-picks button { min-height: 58px; }
+  .play-result { padding: 18px 16px; }
+  .play-result .btn { width: 100%; }
+  .play-rounds li { grid-template-columns: 1fr 1fr auto; }
+  .play-row-case { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .play-result { grid-template-columns: minmax(0, 1fr); }
+}

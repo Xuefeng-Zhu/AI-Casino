@@ -1,0 +1,131 @@
+.pt.race {
+  --ch: min(18vh, 12vw);
+  --room: 23vw;
+}
+.pt.race .rc-seats {
+  top: 56%;
+  left: 9%;
+  width: 82%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2vw;
+}
+.pt.race .rc-seat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  filter: none;
+}
+.rc-seat .bj-ribbon {
+  font-size: max(17px, calc(var(--f) * 2.1));
+  padding-inline: 0.6em;
+}
+.rc-seat:nth-child(2) .bj-ribbon {
+  background: #12646a;
+}
+.rc-seat:nth-child(3) .bj-ribbon {
+  background: #9d2043;
+}
+.rc-form,
+.rc-slip {
+  font-size: max(16px, calc(var(--f) * 1.8));
+  text-shadow: 0 2px #151424;
+  color: #ffedbd;
+}
+.rc-form {
+  margin-top: 10px;
+  line-height: 1.05;
+}
+.pt.race .rc-seat:is(:hover:enabled, .backed) .bj-fan {
+  filter: drop-shadow(5px 0 #ffcf5a) drop-shadow(-5px 0 #ffcf5a) drop-shadow(0 -5px #ffcf5a);
+}
+.pt.race .rc-seat.backed .bj-ribbon {
+  background: #ffcf5a;
+  color: #2b1233;
+  text-shadow: none;
+}
+.rc-seat.backed .bj-ribbon strong {
+  color: #841f34;
+}
+.rc-tag {
+  position: absolute;
+  top: 34%;
+  font-weight: 400;
+  rotate: -6deg;
+  background: #2b1233;
+  box-shadow: var(--frame);
+  padding: 0.08em 0.4em;
+  white-space: nowrap;
+}
+.champ .rc-tag {
+  background: #ffcf5a;
+  color: #2b1233;
+}
+.pt.race .bj-rail {
+  top: 91%;
+}
+.pt.race .pt-chip {
+  --s: min(8.5vh, 6vw);
+}
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .pt.race {
+    --ch: min(24vw, 15vh);
+    --room: 27vw;
+    grid-template-rows: auto auto auto auto 1fr auto;
+  }
+  .pt.race .rc-seats {
+    grid-row: 5;
+    inset: auto;
+    width: 100%;
+    align-self: center;
+    gap: 2vw;
+  }
+  .pt.race .bj-rail {
+    grid-row: 6;
+    top: auto;
+  }
+  .pt.race .rc-seat .bj-ribbon {
+    padding-inline: 0.27em;
+    font-size: clamp(13px, 3.7vw, 21px);
+    gap: 0.25em;
+  }
+  .pt.race .rc-form {
+    font-size: clamp(13px, 3.8vw, 21px);
+    margin-top: 13px;
+  }
+  .pt.race .pt-chip {
+    --s: 48px;
+  }
+  .pt.race .rc-seat .bj-card b {
+    font-size: min(calc(var(--cw) * 0.43), calc((var(--room) - var(--cw)) / max(1, var(--n) - 1) * 1.15));
+  }
+}
+
+.rc-note {
+  padding: 0.55em 0;
+  border-top: 2px solid #b98137;
+}
+.rc-note strong {
+  color: #9d2043;
+}
+.rc-note > div {
+  margin-top: 0.4em;
+}
+.rc-ev {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 0.25em 0;
+}
+.rc-ev span {
+  background: #e5c384;
+  padding: 0.12em 0.42em;
+}
+.rc-ev .actual {
+  background: #125448;
+  color: white;
+}

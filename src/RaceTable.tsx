@@ -1,0 +1,292 @@
+import { usePlayback } from './Playback';
+import evs from './raceOdds.json';
+import { SeatHint } from './SeatHint';
+import { Modes } from './Modes';
+import pilot from './neonHands.json';
+import { RaceNotes } from './RaceNotes';
+import { useEffect, useRef, useState } from 'react';
+import type { Lang } from './lab';
+import { Fan } from './BlackjackTable';
+import { resolve, value, visible, type Card, type Move } from './blackjack';
+import { finishRace, type Race } from './raceRules';
+import raw from './races.json';
+import { raceName, usePurse, type Ticket } from './parlor';
+import { beep, celebrate } from './tableFx';
+import './race.css';
+
+const races = raw as Race[];
+const played = races.map(finishRace);
+const storage = 'ai-casino:champ-v1';
+type Run = { order: number[]; at: number; key: string; receipt?: Ticket };
+function shuffled(last = -1): Run {
+  const order = races.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  if (order[0] === last) [order[0], order[1]] = [order[1], order[0]];
+  return { order, at: 0, key: crypto.randomUUID() };
+}
+function resume(): Run {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(storage) ?? 'null');
+    if (
+      r &&
+      typeof r.key === 'string' &&
+      Array.isArray(r.order) &&
+      r.order.length === races.length &&
+      new Set(r.order).size === races.length &&
+      r.order.every((i: number) => Number.isInteger(i) && races[i]) &&
+      Number.isInteger(r.at) &&
+      r.order[r.at] !== undefined
+    )
+      return r;
+  } catch {}
+  return shuffled();
+}
+const sign = (n: number) => (n > 0 ? '+' + n : String(n));
+export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) {
+  const { chips, history, settleRace, refill } = usePurse();
+  const [run, setRun] = useState(resume);
+  const [pick, setPick] = useState<number | null>(null);
+  const [stake, wager] = useState(20);
+  const [step, setStep] = useState<number | null>(null);
+  const notes = useRef<HTMLDialogElement>(null);
+  const help = useRef<HTMLDialogElement>(null);
+  const t = (a: string, b: string) => (lang === 'zh' ? b : a);
+  const words = { hit: t('Hit', '要牌'), stand: t('Stand', '停牌'), double: t('Double', '加倍') };
+  const index = run.order[run.at],
+    race = races[index],
+    out = played[index];
+  const id = 'race-' + run.key + '-' + run.at;
+  const ticket = run.receipt ?? history.find((r) => r.id === id);
+  const chosen = ticket?.hand.race?.seat ?? pick;
+  const amount = ticket?.stake ?? (chips >= stake ? stake : chips >= 20 ? 20 : 10);
+  const beats = race.seats.flatMap((s, i) => s.moves.map((m, k) => ({ i, m, k }))).sort((a, b) => a.k - b.k);
+  const end = beats.length + out.dealer.length;
+  const pos = ticket ? (step ?? end) : 0;
+  const playback = usePlayback(lang, pos, end, setStep);
+  const over = !!ticket && pos >= end,
+    running = !!ticket && !over;
+  const balance = running ? chips - ticket.delta : chips;
+  const shown: (Card | null)[] =
+    pos > beats.length ? out.dealer.slice(0, pos - beats.length + 1) : [race.dealer[0], null];
+  const champions = out.winners.map((i) => race.seats[i].name).join(' + ');
+  const score = (cards: Card[]) => {
+    const v = value(cards);
+    return v.total > 21 ? t('Bust', '爆牌') : (v.soft && v.total < 21 ? t('Soft ', '软 ') : '') + v.total;
+  };
+  const announce = () => {
+    if (!ticket)
+      return chosen === null
+        ? t('Pick a model · 2 to 1', '选一家押冠军 · 1 赔 2')
+        : t('Back ', '押 ') + race.seats[chosen].name + ' · ' + t('Win ', '独赢赚 ') + sign(amount * 2);
+    if (over)
+      return (
+        (champions || t('All bust', '全部爆牌')) +
+        ' · ' +
+        (ticket.delta === 0 ? t('Refund', '退回筹码') : t('You ', '你 ') + sign(ticket.delta))
+      );
+    if (!pos) return t('Bet locked', '已封盘') + ' · ' + race.seats[chosen!].name;
+    if (pos > beats.length) return t('Dealer', '庄家') + ' · ' + score(shown as Card[]);
+    const b = beats[pos - 1];
+    return race.seats[b.i].name + ' · ' + words[b.m];
+  };
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storage, JSON.stringify(run));
+    } catch {}
+  }, [run]);
+  useEffect(() => {
+    if (!running || playback.paused) return;
+    const timer = setTimeout(() => {
+      beep(425, 560);
+      setStep(pos + 1);
+    }, 1150);
+    return () => clearTimeout(timer);
+  }, [running, pos, end, playback.paused]);
+  useEffect(() => {
+    if (over && ticket.delta > 0 && step !== null) {
+      beep(523, 659, 784);
+      return celebrate();
+    }
+  }, [over, ticket, step]);
+  const lock = () => {
+    if (ticket || pick === null || amount > chips) return;
+    const result = settleRace(id, race, pick, amount);
+    if (result) {
+      setRun({ ...run, receipt: result });
+      beep(330, 480);
+      playback.start();
+    }
+  };
+  const next = () => {
+    setRun(run.at + 1 === races.length ? shuffled(index) : { ...run, receipt: undefined, at: run.at + 1 });
+    setStep(null);
+    setPick(null);
+  };
+  return (
+    <main className="pt bj race" lang={lang}>
+      <div className="pt-scene" aria-hidden="true" />
+      <a href="#lobby" className="pt-lobby">
+        ‹ {t('Lobby', '大厅')}
+      </a>
+      <button className="pt-lang" onClick={toggle}>
+        {t('中文', 'English')}
+      </button>
+      <Modes game="blackjack" lang={lang} watch={true} />
+      <div className="pt-wallet">
+        <i className="pt-coin" />
+        {balance.toLocaleString('en-US')}
+      </div>
+      <button className="bj-rules" onClick={() => help.current?.showModal()} aria-label={t('Rules', '规则')}>
+        ? <span>{t('Rules', '规则')}</span>
+      </button>
+      <section className="bj-dealer">
+        <Fan cards={shown} id={id} seat={2} label={t('Dealer', '庄家')} lang={lang} />
+        <p className="bj-ribbon">
+          {t('Dealer', '庄家')} ·{' '}
+          {shown.includes(null) ? value([race.dealer[0]]).total + ' + ?' : score(shown as Card[])}
+        </p>
+      </section>
+      <p className="bj-banner" role="status">
+        <strong>{announce()}</strong>
+        <small>
+          Neon {t('replay', '回放')} · {run.at + 1}/{races.length}
+        </small>
+      </p>
+      <div className="rc-seats">
+        {race.seats.map((s, i) => {
+          const moves = beats
+            .slice(0, pos)
+            .filter((b) => b.i === i)
+            .map((b) => b.m);
+          const cards = visible({ ...race, lane: s.lane }, moves);
+          const won = over && out.winners.includes(i);
+          const wins = pilot.hands.filter((h) => resolve(h, h.moves[i] as Move[]).net > 0).length;
+          return (
+            <button
+              className={'rc-seat ' + (chosen === i ? 'backed ' : '') + (won ? 'champ' : '')}
+              key={s.name}
+              aria-pressed={chosen === i}
+              aria-disabled={!!ticket}
+              onClick={() => {
+                if (ticket) return;
+                beep(510);
+                setPick(i);
+              }}
+            >
+              <SeatHint
+                lang={lang}
+                name={s.name}
+                action={moves.map((m) => words[m]).join(' › ') || score(cards)}
+                note={
+                  over && moves.length
+                    ? t('Opening EV · ', '首步预期收益 · ') +
+                      (evs as Record<string, number[][][]>)[race.id][i][0]
+                        .map((v, j) => words[(['hit', 'stand', 'double'] as Move[])[j]] + ' ' + v.toFixed(2))
+                        .join(' / ')
+                    : t('Dealer shows ', '庄家明牌 ') +
+                      race.dealer[0].slice(0, -1) +
+                      t('. Prior wins: ', ' · 独立试赛胜局 ') +
+                      wins +
+                      '/32'
+                }
+              />
+              <Fan cards={cards} id={id} seat={i === 2 ? 1 : i} label={s.name} lang={lang} />
+              <span className="bj-ribbon">
+                {s.name} <strong>{score(cards)}</strong>
+              </span>
+              <span className="rc-form">
+                {!ticket
+                  ? t(wins + ' wins / 32', '试赛 ' + wins + ' 胜 / 32')
+                  : moves.map((m) => words[m]).join(' › ') || '···'}
+              </span>
+              {over && (
+                <b className="rc-tag">
+                  {won ? t('Top ', '冠军 ') : ''}
+                  {sign(out.results[i].net)}
+                </b>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="bj-rail">
+        {!ticket &&
+          chips >= 10 &&
+          [10, 20, 50].map((n) => (
+            <button
+              key={n}
+              aria-label={t('Stake ', '下注 ') + n}
+              className={'pt-chip ' + (n === amount ? 'chosen' : '')}
+              data-value={n}
+              disabled={n > chips}
+              aria-pressed={amount === n}
+              onClick={() => {
+                beep(420);
+                wager(n);
+              }}
+            />
+          ))}
+        {ticket && (
+          <span className="rc-slip">
+            {t('Your pick', '你押了')} · {race.seats[chosen!].name} · {amount}
+          </span>
+        )}
+        {over && (
+          <button className="bj-review" onClick={() => notes.current?.showModal()}>
+            {t('Decisions', '决策解读')}
+          </button>
+        )}
+        {over ? (
+          <button className="pt-primary" onClick={next}>
+            {t('Next hand', '下一局')}
+          </button>
+        ) : running ? (
+          playback.controls
+        ) : chips < 10 ? (
+          <button className="pt-primary" onClick={refill}>
+            {t('Refill', '补充筹码')}
+          </button>
+        ) : (
+          <button className="pt-primary" disabled={chosen === null} onClick={lock}>
+            {t('Lock bet', '确认下注')}
+          </button>
+        )}
+      </div>
+      {over && (
+        <dialog className="pt-dialog" ref={notes}>
+          <button className="bj-close" aria-label={t('Close', '关闭')} onClick={() => notes.current?.close()}>
+            ×
+          </button>
+          <RaceNotes race={race} lang={lang} />
+        </dialog>
+      )}
+      <dialog className="pt-dialog" ref={help}>
+        <button className="bj-close" onClick={() => help.current?.close()} aria-label={t('Close', '关闭')}>
+          ×
+        </button>
+        <h2>{raceName[lang]}</h2>
+        <p>
+          {t(
+            'Back one of three models with virtual chips. These are 18 recorded Neon hands in random order. Each seat saw only its cards and the same dealer upcard. The stats show wins against the dealer in a separate 32-hand pilot.',
+            '选一家，用虚拟筹码押冠军。18 局 Neon 实测随机轮播，各家只看到自己的牌和同一张庄家明牌。牌下战绩来自另外 32 手固定试赛，按赢庄家次数统计。',
+          )}
+        </p>
+        <p>
+          {t(
+            'Highest net against the dealer wins. Each model stakes one unit and can double. If nets tie, highest total under 22 wins. Bust counts as zero. A model can win by losing less.',
+            '每家底注 1，可加倍。先比较对庄家的净收益，打平再比点数，爆牌按 0 点算。即使都输给庄家，亏得少也能夺冠。',
+          )}
+        </p>
+        <p>
+          {t(
+            'A solo win earns twice your stake. A shared win for your pick or all seats busting returns your stake. Otherwise you lose your stake. Chips have no cash value.',
+            '押中独赢净赚两倍下注。押中并列冠军或全部爆牌，退回筹码。其余扣除下注。筹码没有现金价值。',
+          )}
+        </p>
+      </dialog>
+    </main>
+  );
+}

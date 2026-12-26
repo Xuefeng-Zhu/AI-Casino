@@ -1,0 +1,334 @@
+.pt.club {
+  background: #190c2c;
+  --ch: min(14vh, 10vw);
+}
+.pt.club > .pt-scene {
+  background-image: linear-gradient(#21062a44, #1c082699), url('/bluff.png');
+  filter: brightness(0.62);
+}
+.club .ht-room:before {
+  background:
+    repeating-conic-gradient(#0001 0 25%, transparent 0 50%) center/6px 6px,
+    radial-gradient(#73325e, #33173e 77%);
+  inset: 21% 0 14%;
+}
+.club .ht-room:after {
+  inset: 23% 2% 17%;
+}
+.club .ht-detail {
+  background: #270f32;
+  color: #ffebbd;
+}
+.club .ht-pot {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  background: #2a0e2b;
+  --die: min(5vh, 4vw);
+  padding: 0.25em 0.72em;
+}
+.club .ht-announcement {
+  min-width: min(40vw, 480px);
+  font-size: calc(1.85 * var(--f));
+}
+.club .ht-announcement small {
+  color: #b8f5e8;
+}
+.club .ht-rivals {
+  width: 84%;
+}
+.club .ht-seat {
+  --die: min(4vw, 6vh);
+  --room: 23vw;
+}
+.club-cup {
+  height: var(--ch);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: calc(0.13 * var(--die));
+  padding-bottom: 0.7em;
+}
+.cup-art {
+  display: grid;
+  place-items: center;
+  width: calc(0.88 * var(--ch));
+  height: var(--ch);
+  color: #ffd774;
+  font-size: calc(0.38 * var(--ch));
+  background: linear-gradient(90deg, #190e2d 3%, #572957 7%, #a95577 19%, #623058 32%, #481a3d 65%, #260c2b 94%);
+  clip-path: polygon(
+    13% 0,
+    87% 0,
+    87% 7%,
+    92% 7%,
+    92% 37%,
+    96% 37%,
+    96% 66%,
+    100% 66%,
+    100% 100%,
+    0 100%,
+    0 66%,
+    4% 66%,
+    4% 37%,
+    8% 37%,
+    8% 7%,
+    13% 7%
+  );
+  box-shadow:
+    inset 0 0.13em #ffe893,
+    inset 0 0.25em #ab623a,
+    inset 0 -0.24em #db933b,
+    inset 0 -0.33em #ffcc5d;
+  animation: cupRock 0.45s steps(5);
+}
+.cup-1 {
+  filter: hue-rotate(-36deg);
+}
+.cup-2 {
+  filter: hue-rotate(25deg);
+}
+@keyframes cupRock {
+  25% {
+    rotate: -12deg;
+  }
+  70% {
+    rotate: 10deg;
+  }
+}
+.club-die {
+  width: var(--die);
+  height: var(--die);
+  background: #fff3d8;
+  color: #251943;
+  box-shadow:
+    inset 0 -3px #d0ab89,
+    0 0 0 2px #29132a,
+    0 4px #1a0c24;
+  border-radius: 14%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  box-sizing: border-box;
+  padding: calc(0.13 * var(--die));
+  flex-shrink: 0;
+}
+.club-die .pip {
+  background: currentColor;
+  border-radius: 50%;
+  margin: 9%;
+}
+.club-die:is(.v1, .v4) {
+  color: #c21c44;
+}
+.club-die.v1 .pip {
+  transform: scale(1.65);
+}
+.club-cup .club-die {
+  animation: dieDrop 0.36s steps(6);
+}
+.club-die.hot {
+  background: #ffcf58;
+  translate: 0 -5px;
+}
+@keyframes dieDrop {
+  from {
+    transform: translateY(-0.6em) rotate(90deg);
+  }
+}
+.club .ht-controls {
+  --die: clamp(26px, 4.7vh, 50px);
+  font-size: max(16px, calc(var(--f) * 1.75));
+}
+.club-bids {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px;
+  background: #281537;
+  box-shadow: var(--frame);
+}
+.club-bids strong {
+  font-size: 1.2em;
+  white-space: nowrap;
+  min-width: 2em;
+  text-align: center;
+}
+.pt.club .ht-controls .club-bids button {
+  display: grid;
+  place-items: center;
+  background: #583254;
+  min-width: 40px;
+  padding: 4px;
+  height: auto;
+  min-height: 42px;
+}
+.pt.club .club-bids button[aria-pressed='true'] {
+  background: #ffcb5c;
+  box-shadow: 0 0 0 2px #ffcb5c;
+  translate: 0 -4px;
+}
+.club .ht-seat.folded .club-cup {
+  opacity: 0.68;
+}
+.pt.club .ht-controls .pt-chip.chosen {
+  filter: drop-shadow(3px 0 #ffdc76) drop-shadow(-3px 0 #ffdc76);
+  translate: 0 -6px;
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 990px) {
+  .club .ht-controls {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .pt.club .ht-controls .club-bids button {
+    min-width: 32px;
+  }
+  .club .ht-seat {
+    --die: 3.7vw;
+  }
+}
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .pt.club {
+    --ch: min(19vw, 10vh);
+  }
+  .pt.bj.club > .ht-room {
+    gap: 13px;
+  }
+  .club .ht-room:before {
+    inset: 13% -7% 15%;
+  }
+  .club .ht-room:after {
+    inset: 16% -3% 18%;
+  }
+  .club .ht-rivals {
+    width: 100%;
+  }
+  .club .ht-announcement {
+    font-size: clamp(15px, 4vw, 22px);
+  }
+  .club .ht-seat {
+    --die: min(7vw, 4.5vh);
+    --room: 28vw;
+  }
+  .club .ht-rivals .club-cup {
+    flex-wrap: wrap;
+    align-content: center;
+    width: calc(3.5 * var(--die));
+    margin: auto;
+    gap: 4px;
+  }
+  .club .ht-room > .ht-seat {
+    --die: min(11vw, 6vh);
+  }
+  .club .ht-controls {
+    width: 100%;
+    gap: 14px;
+    --die: min(7vw, 36px);
+  }
+  .club .ht-pot {
+    --die: min(8vw, 38px);
+  }
+  .club-bids {
+    width: 100%;
+    padding: 3px;
+    gap: 2px;
+  }
+  .pt.club .ht-controls .club-bids button {
+    flex: 1;
+    min-width: 0;
+    padding: 1px;
+  }
+  .club .ht-rivals .bj-card b {
+    font-size: calc(0.44 * var(--cw));
+  }
+  .club .ht-rivals .bj-ribbon {
+    padding-inline: 0.25em;
+  }
+  .club .ht-rivals .bj-fan {
+    margin-bottom: 6px;
+  }
+  .club .ht-seat .ht-detail {
+    padding-inline: 0.2em;
+  }
+}
+
+.playback {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+}
+.pt.bj .playback button,
+.pt.bj.hold .ht-controls .playback button:not(.pt-chip) {
+  height: auto;
+  min-height: 42px;
+  font-size: clamp(16px, 1.8vw, 28px);
+  background: #155257;
+  color: #fff1cc;
+  padding: 0.3em 0.6em;
+  box-shadow:
+    var(--bevel),
+    0 0 0 2px #fbc462,
+    0 0 0 4px #2c0d24;
+}
+.pt.bj .playback button:hover {
+  filter: brightness(1.3);
+}
+.pt.bj .playback button:last-child,
+.pt.bj.hold .ht-controls .playback button:last-child {
+  background: #532843;
+}
+.club-out {
+  font-size: calc(0.8 * var(--ch));
+  color: #ff7e91;
+}
+.club .ht-seat.folded .club-cup:has(.club-die) {
+  opacity: 1;
+}
+.pt.club .ht-seat.won .bj-ribbon {
+  background: #ffe993;
+  color: #4b1329;
+}
+.pt.club .ht-seat.won .bj-ribbon strong {
+  color: #9a1635;
+}
+.club .ht-seat.folded .bj-fan {
+  opacity: 0.66;
+}
+.pt.club .ht-rivals .ht-seat.chosen .club-cup {
+  filter: drop-shadow(0 0 6px #ffbe4b);
+}
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .club .ht-rivals .club-cup {
+    height: calc(2.5 * var(--die) + 14px);
+  }
+  .club .ht-rivals .club-die {
+    flex: 0 0 var(--die);
+  }
+  .club .ht-rivals .club-cup {
+    width: calc(3.5 * var(--die) + 3px);
+  }
+  .club .ht-room .ht-rivals .ht-seat {
+    --die: min(6.8vw, 4.5vh);
+  }
+  .club .ht-rivals .club-cup .cup-art {
+    height: var(--ch);
+  }
+}
+
+.club .ht-announcement small {
+  font-size: max(14px, 0.82em);
+  line-height: 1.25;
+}
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .club.flower .ht-rivals .ht-seat {
+    --ch: min(16.5vw, 10vh);
+    --room: 26vw;
+  }
+  .club .ht-announcement {
+    max-width: 90%;
+  }
+  .club .ht-rivals .club-cup {
+    height: calc(2.5 * var(--die) + 14px);
+  }
+}
