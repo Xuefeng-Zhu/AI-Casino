@@ -29,8 +29,7 @@
 .hs-key > span,
 .hs-check,
 .hs-controls,
-.hs-switch,
-.hs-seats {
+.hs-switch {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,8 +50,15 @@
   min-height: 35px;
   padding: 5px 8px;
 }
+.hs-seats {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.hs-seats:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .hs .hs-seats button {
-  flex: 1;
   min-width: 0;
   font-size: 0.9em;
   overflow-wrap: anywhere;

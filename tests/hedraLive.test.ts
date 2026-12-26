@@ -301,3 +301,21 @@ it('revokes unused permits when a price refresh fails', async () => {
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(hedraReserved(dir)).toBe(0);
 });
+
+it('coalesces only overlapping price reads and verifies every model again after completion', async () => {
+  const { fetcher } = setup();
+  const connection = { key, dir, fetcher };
+  const sources = hedraModels.slice(0, 6).map((m) => hedraProvider('derby', connection, [m]));
+  await Promise.all(sources.map((p) => p.check([1])));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await Promise.all(sources.map((p) => p.reply(1, turn)));
+  expect(fetcher).toHaveBeenCalledTimes(7);
+  expect(readdirSync(dir)).toHaveLength(6);
+  fetcher.mockResolvedValueOnce(Response.json({ data: rows.slice(1) }));
+  const next = await Promise.allSettled(sources.map((p) => p.check([1])));
+  expect(fetcher).toHaveBeenCalledTimes(8);
+  expect(next.map((r) => r.status)).toEqual(['rejected', ...Array(5).fill('fulfilled')]);
+  await expect(sources[0].reply(1, turn)).rejects.toThrow('pricing');
+  await sources[0].check([1]);
+  expect(fetcher).toHaveBeenCalledTimes(9);
+});

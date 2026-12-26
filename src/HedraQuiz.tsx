@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { maxEntrants } from './hedraRoster';
 import { requestMove, hedraError, type ModelMove, type PaidGame } from './hedraGames';
 
 export type QuizTask = { modelId?: string; seat: number; id: string; side?: 'original' | 'modified'; lookup?: boolean };
@@ -15,34 +16,64 @@ export async function runQuiz(
   ask = requestMove,
 ) {
   const { tasks, done, tools } = job;
-  // Keep each seat to one outstanding call and respect the table's four-request ceiling.
-  const width = Math.min(4, new Set(tasks.map((t) => t.seat)).size);
-  for (let i = 0; i < tasks.length; i += width) {
+  signal.throwIfAborted();
+  let stopped = false;
+  async function solve(index: number) {
+    const { id, seat, lookup, side, modelId } = tasks[index];
+    if (done.has(index)) return;
+    if (lookup && !tools.has(index)) {
+      const choice = await ask(game, seat, { id }, signal, modelId);
+      tools.set(index, choice);
+      progress(done.size + tools.size);
+    }
     signal.throwIfAborted();
-    const batch = await Promise.allSettled(
-      tasks.slice(i, i + width).map(async ({ id, seat, lookup, side, modelId }, j) => {
-        const index = i + j;
-        if (done.has(index)) return;
-        if (lookup && !tools.has(index)) {
-          const choice = await ask(game, seat, { id }, signal, modelId);
-          tools.set(index, choice);
-          progress(done.size + tools.size);
-        }
-        signal.throwIfAborted();
-        const tool = tools.get(index);
-        if (game === 'derby' && tool?.status === 'limit') {
-          done.set(index, { ...tool, id, seat });
-          progress(done.size + tools.size);
-          return;
-        }
-        const answer = await ask(game, seat, { id, side, lookup: tool?.move }, signal, modelId);
-        done.set(index, { ...answer, ms: answer.ms + (tool?.ms ?? 0), id, seat });
-        progress(done.size + tools.size);
-      }),
-    );
-    const failure = batch.find((x) => x.status === 'rejected');
-    if (failure) throw failure.reason;
+    if (stopped) return;
+    const tool = tools.get(index);
+    if (game === 'derby' && tool?.status === 'limit') {
+      done.set(index, { ...tool, id, seat });
+    } else {
+      const answer = await ask(game, seat, { id, side, lookup: tool?.move }, signal, modelId);
+      done.set(index, { ...answer, ms: answer.ms + (tool?.ms ?? 0), id, seat });
+    }
+    progress(done.size + tools.size);
   }
+  if (game === 'derby') {
+    // Keep model/leg indices fixed even when replies finish out of order.
+    // One slow lane must not block other runners or monopolize the six slots.
+    const pending = tasks.flatMap((_, i) => (done.has(i) ? [] : [i]));
+    const running = new Map<number, number>();
+    async function worker() {
+      while (!stopped && pending.length) {
+        signal.throwIfAborted();
+        const next = pending.findIndex((i) => (running.get(tasks[i].seat) ?? 0) < 2);
+        if (next === -1) return;
+        const [index] = pending.splice(next, 1);
+        const { seat } = tasks[index];
+        running.set(seat, (running.get(seat) ?? 0) + 1);
+        try {
+          await solve(index);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        } finally {
+          running.set(seat, running.get(seat)! - 1);
+        }
+      }
+    }
+    // Drain in-flight calls before enabling Retry. Never resend their successes.
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(maxEntrants, pending.length) }, worker));
+    const failure = workers.find((x) => x.status === 'rejected');
+    if (failure) throw failure.reason;
+  } else {
+    const width = Math.min(4, new Set(tasks.map((t) => t.seat)).size);
+    for (let i = 0; i < tasks.length; i += width) {
+      signal.throwIfAborted();
+      const batch = await Promise.allSettled(tasks.slice(i, i + width).map((_, j) => solve(i + j)));
+      const failure = batch.find((x) => x.status === 'rejected');
+      if (failure) throw failure.reason;
+    }
+  }
+  signal.throwIfAborted();
   return tasks.map((_, index) => done.get(index)!);
 }
 

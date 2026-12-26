@@ -53,6 +53,23 @@ export function hedraReserved(dir = ledger) {
   return budget(dir);
 }
 
+// Concurrent checks can share a pending public catalog read. Never reuse a
+// completed price list or share a chat response, budget reservation or permit.
+const catalogReads = new WeakMap<typeof fetch, Promise<unknown>>();
+function currentCatalog(fetcher: typeof fetch) {
+  let read = catalogReads.get(fetcher);
+  if (!read) {
+    read = fetcher(base + '/models', { redirect: 'error', signal: AbortSignal.timeout(10000) })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        return (await res.json()).data;
+      })
+      .finally(() => catalogReads.delete(fetcher));
+    catalogReads.set(fetcher, read);
+  }
+  return read;
+}
+
 export function hedraProvider(
   planning: boolean | 'table' | 'derby' = false,
   { key, dir, fetcher }: Connection = connection(),
@@ -80,9 +97,7 @@ export function hedraProvider(
       if (budget(dir) + roster.reduce((sum, m) => sum + reserveFor(m, 0), 0) > limit)
         throw new HedraGuardError('budget');
       try {
-        const res = await fetcher(base + '/models', { redirect: 'error', signal: AbortSignal.timeout(10000) });
-        if (!res.ok) throw Error();
-        const { data } = await res.json();
+        const data = await currentCatalog(fetcher);
         for (const m of roster) verifyCatalog(data, m);
       } catch {
         for (const seat of seats) permits.delete(seat);

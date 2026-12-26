@@ -382,3 +382,23 @@ it.each([3, 4, 5])('checks and calls the selected extra model at zero-based slot
   expect((await post(api, { ...hand, seat: 6, modelId: selected.id })).code).toBe(400);
   expect(provider.reply).toHaveBeenCalledTimes(1);
 });
+
+it('admits six simultaneous Derby answers, rejects a seventh, and keeps the normal table ceiling', async () => {
+  const p = fake({ move: 42 });
+  const api = moveApi(true, () => p);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  p.check.mockImplementation(() => gate);
+  const body = { game: 'derby', seat: 0, state: { id: quiz.id } };
+  const jobs = Array.from({ length: 6 }, () => post(api, body));
+  try {
+    await vi.waitFor(() => expect(p.check).toHaveBeenCalledTimes(6));
+    expect((await post(api, body)).code).toBe(429);
+    expect((await post(api, hand)).code).toBe(429);
+  } finally {
+    release();
+  }
+  expect((await Promise.all(jobs)).map((r) => r.code)).toEqual(Array(6).fill(200));
+});

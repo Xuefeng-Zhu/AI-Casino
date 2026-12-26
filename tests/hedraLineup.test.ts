@@ -161,7 +161,7 @@ it.each([1, 3, 6])(
   },
 );
 
-it('runs all six Treg entrants with at most four concurrent calls and restores the exact field', async () => {
+it('runs all six Treg entrants in parallel and restores the exact field', async () => {
   const field = hedraModels.slice(0, 6),
     questions = draw(4);
   const tasks = raceTasks(questions, field);
@@ -190,7 +190,7 @@ it('runs all six Treg entrants with at most four concurrent calls and restores t
   };
   const answers = await runQuiz('derby', job, new AbortController().signal, () => {}, ask);
   expect(answers).toHaveLength(24);
-  expect(max).toBe(4);
+  expect(max).toBe(6);
   expect(calls).toBe(30);
   const legs = liveLegs(questions, answers, field);
   expect(standings(legs).scores).toEqual([4, 4, 8, 12, 16, 20]);
@@ -277,4 +277,62 @@ it('paces 120 paid Trap tasks across both stages and reload, with no automatic r
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('refills free Derby lanes before the slowest response, bounds per-model work and keeps answer order', async () => {
+  vi.useFakeTimers();
+  try {
+    const tasks = raceTasks(draw(0), hedraModels.slice(0, 6));
+    const pending = new Map<number, number>();
+    let active = 0,
+      peak = 0;
+    const starts: number[] = [];
+    const ask: typeof requestMove = async (_, seat, state, _signal, modelId) => {
+      const { id } = state as { id: string };
+      starts.push(seat);
+      peak = Math.max(peak, ++active);
+      pending.set(seat, (pending.get(seat) ?? 0) + 1);
+      expect(pending.get(seat)).toBeLessThanOrEqual(2);
+      const ms = seat === 0 ? 1000 : 100;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      pending.set(seat, pending.get(seat)! - 1);
+      active--;
+      return { model: modelId!, ms, move: id };
+    };
+    const result = runQuiz(
+      'derby',
+      { tasks, done: new Map(), tools: new Map() },
+      new AbortController().signal,
+      () => {},
+      ask,
+    );
+    expect(starts).toEqual([0, 1, 2, 3, 4, 5]);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(starts.length).toBeGreaterThan(6);
+    await vi.runAllTimersAsync();
+    const answers = await result;
+    expect(peak).toBe(6);
+    expect(starts).toHaveLength(24);
+    expect(answers.map((a) => [a.model, a.move])).toEqual(tasks.map((t) => [t.modelId, t.id]));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('drains in-flight Derby moves on failure, queues no more and only retries missing tasks', async () => {
+  const tasks = raceTasks(draw(0), hedraModels.slice(0, 6));
+  const job: QuizJob = { tasks, done: new Map(), tools: new Map() };
+  const signal = new AbortController().signal;
+  let count = 0;
+  const ask: typeof requestMove = async (_, seat, _state, _signal, modelId) => {
+    if (++count === 1) throw Error('busy');
+    await Promise.resolve();
+    return { model: modelId!, ms: 1, move: '1' };
+  };
+  await expect(runQuiz('derby', job, signal, () => {}, ask)).rejects.toThrow('busy');
+  expect(count).toBe(6);
+  expect(job.done.size).toBe(5);
+  await runQuiz('derby', job, signal, () => {}, ask);
+  expect(count).toBe(25);
+  expect(job.done.size).toBe(24);
 });

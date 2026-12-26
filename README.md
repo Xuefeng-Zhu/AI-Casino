@@ -147,7 +147,7 @@ Keep a dedicated Hedra `chat:write` key in the Vite server process as `HEDRA_API
 
 Before playing, choose **Models** to edit the lineup. The default lineup has three models. Add models up to six, or deselect a model to make room. Apply the selection to save it for this table in this tab. The picker displays the input and output price ceilings per million tokens. Opening it and saving your selection make no inference requests. Blind play hides the seat assignment. A round keeps its starting lineup across retries. The [roster](src/hedraRoster.ts) currently has 10 choices for ordinary games and 6 compatible choices for the separate Sandbox comparison.
 
-- Each Derby runner uses four calls before retries, or up to five in Treg Relay. Six runners use 24 or up to 30 calls respectively.
+- Each Derby runner uses four calls before retries, or up to five in Treg Relay. Six runners use 24 or up to 30 calls respectively. The race keeps up to six calls in flight with a maximum of two per model. Each free slot takes the next eligible question. Treg answers wait for their own lookup. Parallel price checks share the same pending catalog request. Scoring uses individual response times and excludes queue delays.
 - Model Showdown and Blind Bet take 6 or 10 calls per model per round. Trap the AI takes 12 or 20 per model. The quiz queue waits for the next available slot when it reaches 60 calls per minute.
 - Undercover and Heist Pick use three to six models. Each model can make several requests during a game.
 

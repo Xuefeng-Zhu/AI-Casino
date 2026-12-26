@@ -190,11 +190,11 @@ export function moveApi(
     }
     const now = Date.now();
     for (const [k, at] of recent) if (at < now - 60000) recent.delete(k);
-    if (active >= 4 || recent.size >= 60 || recent.has(id)) return send(429, { error: 'busy' });
+    const derby = req.headers['x-casino-table'] === 'derby';
+    if (active >= (derby ? maxEntrants : 4) || recent.size >= 60 || recent.has(id)) return send(429, { error: 'busy' });
     if (res.destroyed) return;
     recent.set(id, now);
     active++;
-    const derby = req.headers['x-casino-table'] === 'derby';
     try {
       const decision = await decide(p, seat, source(seat, model, derby ? 'derby' : 'table'), model.id);
       return send(200, derby ? { ...decision, derbyProfile: 'reasoning' } : decision);
