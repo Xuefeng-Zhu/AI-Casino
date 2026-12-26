@@ -1,3 +1,4 @@
+import { gameFetch, hosted, sessionInfo } from './hostedAccess';
 import { recordSandbox } from './arcadeStats';
 import { EvolutionButton } from './HeistEvolution';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -42,7 +43,7 @@ const messages = {
     'The job expired. Check the Hedra console before starting over.',
     '任务已过期，请先在 Hedra 后台确认状态。',
   ],
-  offline: ['Check the local game server and Hedra connection.', '请检查本机游戏服务和 Hedra 连接。'],
+  offline: ['Check the game server and Hedra connection.', '请检查游戏服务和 Hedra 连接。'],
   pricing: ['Hedra prices could not be verified.', '无法核实 Hedra 费率。'],
   budget: ['Check the API balance and spending limit.', '请检查预付余额和预算限制。'],
   model: ['The model did not return a usable answer.', '模型未给出可用回答。'],
@@ -68,13 +69,14 @@ type Request =
   | { kind: 'start'; modelIds?: string[]; limitCents: number; key: string; level: number; alert: boolean; id: string }
   | { kind: 'poll' | 'cancel'; id: string };
 
-function local() {
+function sandboxAvailable() {
+  if (hosted) return sessionInfo()?.kind === 'key';
   return typeof window !== 'undefined' && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(window.location.origin);
 }
 // No persisted job or credential. A failed POST can only be checked by its id.
 function post(cmd: Request) {
-  if (!local()) return Promise.reject();
-  return fetch('/api/heist-sandbox', {
+  if (!sandboxAvailable()) return Promise.reject();
+  return gameFetch('/api/heist-sandbox', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Casino-Table': 'heist-sandbox' },
     credentials: 'omit',
@@ -616,7 +618,7 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
   const requestNumber = useRef(0);
   const lang = zh ? 1 : 0;
 
-  const here = local();
+  const here = sandboxAvailable();
   useEffect(() => {
     function leave() {
       clearTimeout(timer.current);
@@ -740,7 +742,13 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
                 />
               </label>
               <small>
-                {zh ? '密钥经本地服务访问 Hedra。所需权限' : 'Your local server uses your key for Hedra. Scopes'}
+                {hosted
+                  ? zh
+                    ? '本次单独付费。沙箱密钥经 HTTPS 交给游戏服务，仅用于本次任务。所需权限'
+                    : 'Billed separately. This key goes to the game server via HTTPS for this run only. Scopes'
+                  : zh
+                    ? '密钥经本地服务访问 Hedra。所需权限'
+                    : 'Your local server uses your key for Hedra. Scopes'}
                 <br />
                 chat:write · sandboxes:read · sandboxes:write
               </small>
@@ -758,9 +766,13 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
             </>
           ) : (
             <p>
-              {zh
-                ? '请在本机 127.0.0.1 游戏服务中使用沙箱。'
-                : 'Open the local game server on 127.0.0.1 to use Sandbox.'}
+              {hosted
+                ? zh
+                  ? '请先在大厅用自备密钥连接 Hedra。沙箱单独计费，不使用免费局或邀请额度。'
+                  : 'Connect your own Hedra key in the lobby. Sandbox is billed separately. Trials and invites do not apply.'
+                : zh
+                  ? '请在本机 127.0.0.1 游戏服务中使用沙箱。'
+                  : 'Open the local game server on 127.0.0.1 to use Sandbox.'}
             </p>
           )}
         </>

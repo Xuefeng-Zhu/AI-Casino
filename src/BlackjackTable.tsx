@@ -1,5 +1,6 @@
 import { ModelPicker, useLineup } from './ModelPicker';
 import { hedraEnabled } from './hedraGames';
+import { beginTrial, isTrial } from './hostedAccess';
 import { playHedraTable, useBjRequest, recordDuel } from './blackjackLive';
 import { HallLink } from './HallLink';
 import { SeatHint } from './SeatHint';
@@ -206,6 +207,7 @@ export function Fan({
 export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => void }) {
   const { chips, history, settleDuel, refill } = usePurse();
   const [round, setRound] = useState(load);
+  const trial = isTrial();
   const [seatPrefs, setSeatPrefs] = useState<Seating>(() =>
     round ? { rival: round.rival, same: round.same } : preferences(),
   );
@@ -299,15 +301,15 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     if (!live) return deal(beginRound(current.same, stake, chips));
     const old = pending.current;
     const canDouble = chips >= 2 * stake;
-    const hand =
+    const retry =
       old &&
       old.rival === rival &&
       old.hedra?.ids?.join() === pool.map((m) => m.id).join() &&
       old.stake === stake &&
       old.same === same &&
-      old.canDouble === canDouble
-        ? old
-        : newHedraTable(current.same, stake, chips, pool);
+      old.canDouble === canDouble;
+    if (!retry && !beginTrial('blackjack')) return;
+    const hand = retry ? old : newHedraTable(current.same, stake, chips, pool);
     pending.current = hand;
     void request.run(
       (signal) => playHedraTable(hand, signal),
@@ -394,7 +396,9 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
       return [
         same ? t('Same cards', '同牌对照') : t('Separate hands', '各自发牌'),
         live
-          ? t(`${pool.length} AI · Paid per move`, `${pool.length} 位 AI · 每次决策计费`)
+          ? trial
+            ? t(`${pool.length} AI · Free trial`, `${pool.length} 位 AI · 免费体验`)
+            : t(`${pool.length} AI · Paid per move`, `${pool.length} 位 AI · 每次决策计费`)
           : t('Local EV Bot', '本地策略 AI'),
       ];
     if (!show) return [t('Your move', '轮到你了'), t("Bot's choice is hidden", 'AI 的选择暂不公开')];
@@ -558,7 +562,12 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
                   setLayout(freshLayout());
                 }}
               >
-                {live ? t('Hedra · Paid', 'Hedra · 付费') : t('Local EV Bot', '本地策略 AI')} ⇄
+                {!live
+                  ? t('Local EV Bot', '本地策略 AI')
+                  : trial
+                    ? t('Hedra · Trial', 'Hedra · 体验')
+                    : t('Hedra · Paid', 'Hedra · 付费')}{' '}
+                ⇄
               </button>
             )}
             {live && (
@@ -689,11 +698,13 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
                   ? t('Waiting…', '等待中…')
                   : over
                     ? t('Next hand', '下一手')
-                    : live
-                      ? request.error
-                        ? t('Retry · Paid', '付费重试')
-                        : t('Deal · Paid', '付费发牌')
-                      : t('Deal', '发牌')}
+                    : live && request.error
+                      ? trial
+                        ? t('Retry', '重试')
+                        : t('Retry · Paid', '付费重试')
+                      : live && !trial
+                        ? t('Deal · Paid', '付费发牌')
+                        : t('Deal', '发牌')}
               </button>
             )}
           </>
@@ -778,15 +789,20 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
         <p>
           <strong>{t('The bot', '策略 AI')}</strong>
           <br />
-          {live
+          {live && trial
             ? t(
-                'Hedra uses prepaid API credit per decision. The opponent sees its own cards and the upcard only. No calls are made for a natural that ends the opponent’s hand. Failures leave your chips unchanged, but provider charges may still apply.',
-                'Hedra 每次决策使用预付 API 额度，只看到自己的牌和庄家明牌。若对手或庄家起手 21 点，无需调用。失败不扣筹码，服务商仍可能计费。',
+                'Opponents see their own cards and the dealer upcard. Play and Pick share three free hands.',
+                '对手只看到自己的牌和庄家明牌。亲自上桌和押冠军共用 3 局免费体验。',
               )
-            : t(
-                'The local EV Bot estimates returns using only its cards and the dealer upcard. Practice hands stay out of the Hall of Fame.',
-                '本地策略 AI 根据自己的牌和庄家明牌估算收益。练习局不计入名人堂。',
-              )}
+            : live
+              ? t(
+                  'Hedra uses prepaid API credit per decision. The opponent sees its own cards and the upcard only. No calls are made for a natural that ends the opponent’s hand. Failures leave your chips unchanged, but provider charges may still apply.',
+                  'Hedra 每次决策使用预付 API 额度，只看到自己的牌和庄家明牌。若对手或庄家起手 21 点，无需调用。失败不扣筹码，服务商仍可能计费。',
+                )
+              : t(
+                  'The local EV Bot estimates returns using only its cards and the dealer upcard. Practice hands stay out of the Hall of Fame.',
+                  '本地策略 AI 根据自己的牌和庄家明牌估算收益。练习局不计入名人堂。',
+                )}
         </p>
         <p>
           {t(

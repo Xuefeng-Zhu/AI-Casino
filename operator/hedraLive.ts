@@ -12,7 +12,13 @@ const local = fileURLToPath(new URL('../.private/', import.meta.url));
 const ledger = join(local, 'hedra-reservations');
 const limit = 5_000_000; // micro-USD, shared by operator-funded live games
 type Model = (typeof hedraSpyModels)[number];
-type Connection = { key: string; dir: string; fetcher: typeof fetch };
+export type Connection = {
+  key: string;
+  dir: string;
+  fetcher: typeof fetch;
+  // Hosted sessions inject either an in-memory personal cap or a shared durable judge account.
+  account?: { remaining(): number; reserve(micros: number): void };
+};
 
 function connection(): Connection {
   let key: string;
@@ -27,7 +33,7 @@ function connection(): Connection {
 
 // Every process competes for the same next index with exclusive creation. If it
 // loses the race, or sees an incomplete write after a crash, it sends nothing.
-function budget(dir: string, amount?: number) {
+function budget(dir: string, amount?: number, cap = limit) {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const count = readdirSync(dir).length;
@@ -38,10 +44,10 @@ function budget(dir: string, amount?: number) {
       if (!/^[1-9]\d{0,6}\n$/.test(entry)) throw Error();
       total += Number(entry);
     }
-    if (total > limit) throw Error();
+    if (total > cap) throw Error();
     if (amount !== undefined) {
       if (!Number.isSafeInteger(amount) || amount < 1) throw Error();
-      if (amount + total > limit) throw new HedraGuardError('budget');
+      if (amount + total > cap) throw new HedraGuardError('budget');
       writeFileSync(path(count), amount + '\n', { flag: 'wx', mode: 0o600, flush: true });
     }
     return total;
@@ -50,6 +56,16 @@ function budget(dir: string, amount?: number) {
     throw new HedraGuardError('ledger');
   }
 }
+export function diskAccount(dir: string, cap: number) {
+  if (!Number.isSafeInteger(cap) || cap < 1 || cap > limit) throw new HedraGuardError('budget');
+  return {
+    remaining: () => cap - budget(dir, undefined, cap),
+    reserve: (micros: number) => {
+      budget(dir, micros, cap);
+    },
+  };
+}
+
 export function hedraReserved(dir = ledger) {
   return budget(dir);
 }
@@ -73,7 +89,7 @@ function currentCatalog(fetcher: typeof fetch) {
 
 export function hedraProvider(
   planning: boolean | 'table' | 'derby' = false,
-  { key, dir, fetcher }: Connection = connection(),
+  { key, dir, fetcher, account = diskAccount(dir, limit) }: Connection = connection(),
   entrants?: Model[],
 ) {
   const roster = entrants ?? (planning ? hedraHeistModels : hedraSpyModels);
@@ -99,7 +115,7 @@ export function hedraProvider(
     async check(seats: number[]) {
       if (!seats.length || new Set(seats).size !== seats.length) throw Error('Invalid seats');
       const roster = seats.map(modelFor);
-      if (budget(dir) + roster.reduce((sum, m) => sum + reserveFor(m, 0), 0) > limit)
+      if (roster.reduce((sum, m) => sum + reserveFor(m, 0), 0) > account.remaining())
         throw new HedraGuardError('budget');
       try {
         const data = await currentCatalog(fetcher);
@@ -138,7 +154,7 @@ export function hedraProvider(
           { role: 'user', content: JSON.stringify(turn.data) },
         ],
       });
-      budget(dir, reserveFor(model, Buffer.byteLength(body, 'utf8')));
+      account.reserve(reserveFor(model, Buffer.byteLength(body, 'utf8')));
       const start = performance.now();
       const signal = AbortSignal.timeout(planning === true ? 120000 : planning === 'derby' ? 60000 : 35000);
       let response: Response;

@@ -1,3 +1,4 @@
+import { trustedTableRequest } from './tableTrust';
 import { benchmarkRoster } from './heistBenchmark';
 import type { Connect } from 'vite';
 import { maps } from '../src/heist';
@@ -13,7 +14,7 @@ type Job = { view: Response; abort: AbortController; at: number };
 const fail = (issue: Issue): Response => ({ status: 'failed', issue });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function sandboxApi(run = executeBenchmark, now = Date.now) {
+export function sandboxApi(run = executeBenchmark, now = Date.now, origin?: string) {
   const jobs = new Map<string, Job>();
   let closed = false;
   const handle: Connect.NextHandleFunction = async (req, res, next) => {
@@ -26,15 +27,7 @@ export function sandboxApi(run = executeBenchmark, now = Date.now) {
       });
       res.end(JSON.stringify(view));
     };
-    const host = req.headers.host || '';
-    if (
-      req.method !== 'POST' ||
-      !/^(?:127\.0\.0\.1|localhost):\d+$/.test(host) ||
-      req.headers.origin !== 'http://' + host ||
-      req.headers['x-casino-table'] !== 'heist-sandbox' ||
-      req.headers['content-type'] !== 'application/json' ||
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')
-    )
+    if (!trustedTableRequest(req, origin) || req.headers['x-casino-table'] !== 'heist-sandbox')
       return send(403, fail('invalid'));
     if (closed) return send(503, fail('offline'));
     let cmd;

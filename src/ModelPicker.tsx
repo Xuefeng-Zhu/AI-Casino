@@ -1,3 +1,4 @@
+import { isTrial } from './hostedAccess';
 import { useMemo, useState, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, UsersRound, X } from 'lucide-react';
@@ -28,7 +29,13 @@ export function useLineup(
     } catch {
       /* In-memory selection works without storage. */
     }
-    const defaults = key.startsWith('undercover') ? hedraSpyModels : hedraHeistModels;
+    // For free play, start with the lowest price ceilings. Keep all models selectable.
+    const defaults =
+      isTrial() && key !== 'heistSandbox'
+        ? [...pool].sort((a, b) => a.input + a.output - b.input - b.output)
+        : key.startsWith('undercover')
+          ? hedraSpyModels
+          : hedraHeistModels;
     return [...new Set([...defaults.filter((m) => pool.includes(m)), ...pool])].slice(0, count);
   }
   const [stored, set] = useState(() => ({ storage, models: load() }));
@@ -105,9 +112,13 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
               </button>
             </div>
             <p>
-              {zh
-                ? `选 ${min}–${count} 个模型。模型越多，付费请求越多。盲选时座位仍保密。`
-                : `Choose ${min}–${count} models. More entrants use more paid calls. Blind seats stay hidden.`}
+              {isTrial() && pool === hedraModels
+                ? zh
+                  ? `选 ${min}–${count} 个模型。所有模型共用 1 局体验。`
+                  : `Choose ${min}–${count} models. All entrants share one free game.`
+                : zh
+                  ? `选 ${min}–${count} 个模型。模型越多，付费请求越多。盲选时座位仍保密。`
+                  : `Choose ${min}–${count} models. More entrants use more paid calls. Blind seats stay hidden.`}
             </p>
             <div className="hmp-source">
               {gameLabel(game, mode, zh)} · {zh ? '本浏览器实战' : 'This browser'}

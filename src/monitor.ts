@@ -1,3 +1,4 @@
+import { gameFetch } from './hostedAccess';
 import type { SpyAction } from './spyProtocol';
 import type { HeistCommand } from './heistRace';
 import type { browserMonitor } from './browserSentry';
@@ -59,7 +60,7 @@ export async function tableFetch(game: LiveGame, action: LiveAction, init: Reque
   }
   let status = 0;
   try {
-    const response = await fetch('/api/' + game, init);
+    const response = await gameFetch('/api/' + game, init);
     status = response.status;
     return response;
   } catch (error) {

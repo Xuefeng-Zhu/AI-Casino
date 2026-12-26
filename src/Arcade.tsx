@@ -1,3 +1,4 @@
+import { beginTrial, isTrial } from './hostedAccess';
 import { HallLink } from './HallLink';
 import {
   hedraHeistModels,
@@ -82,11 +83,16 @@ function tableHeaders(game: 'heist' | 'undercover', ids?: string[]) {
     ...(ids && { 'X-Casino-Models': ids.join(',') }),
   };
 }
-function paidNotice(zh: boolean) {
+function liveNotice(zh: boolean) {
+  if (isTrial()) return zh ? '多个模型和回合合计 1 局体验。' : 'All models and turns count as one trial game.';
   return zh ? '本局和重试会消耗 Hedra API 预付余额。' : 'Games and retries use prepaid Hedra API credit.';
 }
 
 type Source = keyof typeof heistSources;
+const trialLabel = label('Hedra · Trial', 'Hedra · 免费体验');
+function sourceLabel(source: Source) {
+  return source === 'hedra' && isTrial() ? trialLabel : heistSources[source];
+}
 const vaultSources: Source[] = hedraEnabled ? ['hedra', 'sandbox', 'local'] : ['local', 'sandbox'];
 type VaultRun = {
   assignment?: Identity['assignment'];
@@ -222,7 +228,7 @@ function Planning({
     pricing: guardMessages.pricing[zh ? 1 : 0],
     budget: guardMessages.budget[zh ? 1 : 0],
     ledger: guardMessages.ledger[zh ? 1 : 0],
-    offline: zh ? '本机 ' + provider + ' 服务暂不可用。' : 'Local ' + provider + ' service unavailable.',
+    offline: zh ? provider + ' 服务暂不可用。' : provider + ' service unavailable.',
     rate: zh ? provider + ' 限流，请稍后继续。' : provider + ' rate limit. Resume after cooldown.',
     model: zh ? '没有收到完整赛况，未扣筹码。' : 'Missing race data. No chips charged.',
     busy: zh ? '另一桌正在规划，稍后继续。' : 'Another race is planning. Try again shortly.',
@@ -230,7 +236,7 @@ function Planning({
   return (
     <section className="vh-planning">
       <h2>{paused ? (zh ? '规划已暂停' : 'Planning paused') : zh ? '独立规划中' : 'Planning routes'}</h2>
-      {(!paused || canResume) && <small>{paidNotice(zh)}</small>}
+      {(!paused || canResume) && <small>{liveNotice(zh)}</small>}
       {mask.order.map((i) => (
         <div key={i} className="vh-progress">
           <strong style={{ color: colors[mask.color(i)] }}>
@@ -453,17 +459,22 @@ function Vault(props: TableProps) {
       ? '普通 · 2 守卫'
       : 'Normal · 2 guards';
   function startRace() {
+    const roundId = crypto.randomUUID();
+    if (paid && !beginTrial('heist', roundId)) return;
     fresh.current = true;
     const paths = source === 'local' ? crews.map((_, i) => chase(level, clock, i)) : [];
-    start({
-      run: r,
-      paths,
-      pos: 0,
-      pick,
-      source,
-      draw,
-      ...(paid && { assignment: mask.assignment, modelIds: team.map((m) => m.id) }),
-    });
+    start(
+      {
+        run: r,
+        paths,
+        pos: 0,
+        pick,
+        source,
+        draw,
+        ...(paid && { assignment: mask.assignment, modelIds: team.map((m) => m.id) }),
+      },
+      roundId,
+    );
   }
   const paths = board?.paths ?? current?.paths ?? [],
     pos = board?.pos ?? current?.pos ?? 0;
@@ -492,7 +503,7 @@ function Vault(props: TableProps) {
           : label('No escape', '全部失手');
       const delta = finish(
         result?.delta ?? raceDelta(winners, pick, match.stake, crews.length),
-        heistPick(heistSources[source], crews[pick]),
+        heistPick(sourceLabel(source), crews[pick]),
         voided
           ? label('Void · Refund', '无效局 · 退回筹码')
           : missing.has(pick)
@@ -794,7 +805,7 @@ function Vault(props: TableProps) {
                         }
                       }}
                     >
-                      {heistSources[s][props.lang]}
+                      {sourceLabel(s)[props.lang]}
                     </button>
                   ))}
                 </div>
@@ -811,7 +822,7 @@ function Vault(props: TableProps) {
                     }}
                   />
                 )}
-                {paid && <small>{paidNotice(zh)}</small>}
+                {paid && <small>{liveNotice(zh)}</small>}
                 {source !== 'local' && (
                   <button className="vh-alert" aria-pressed={alert} onClick={() => setHard(!hard)}>
                     <span className="vh-mini">
@@ -824,7 +835,7 @@ function Vault(props: TableProps) {
             )}
             {watch && current && (
               <strong className="vh-mode">
-                {heistSources[source][props.lang]} · {difficulty}
+                {sourceLabel(source)[props.lang]} · {difficulty}
               </strong>
             )}
             {sandbox ? (
@@ -1126,7 +1137,7 @@ function problemText(issue: SpyError, zh: boolean, mask: Identity, provider: str
     pricing: label(...guardMessages.pricing),
     budget: label(...guardMessages.budget),
     ledger: label(...guardMessages.ledger),
-    offline: label('Local ' + provider + ' service unavailable.', '本机 ' + provider + ' 服务暂不可用。'),
+    offline: label(provider + ' service unavailable.', provider + ' 服务暂不可用。'),
     topic: label(
       'Could not generate a usable pair. Try again or choose local practice. No chips charged.',
       'AI 暂时没出好题，未扣筹码。请重试或切换本地练习。',
@@ -1294,7 +1305,7 @@ function Undercover(props: TableProps) {
   const roles = zh ? ['平民', '卧底'] : ['Citizen', 'Spy'];
   const job = (s: GameState, i: number) => roles[Number(i === s.spy)];
   async function deal() {
-    if (busy) return;
+    if (busy || (online && !beginTrial('undercover', draw))) return;
     fail(undefined);
     if (!online) {
       start({
@@ -1487,7 +1498,7 @@ function Undercover(props: TableProps) {
                     fail(undefined);
                   }}
                 >
-                  {zh ? 'Hedra · 付费' : 'Hedra · Paid'}
+                  {isTrial() ? trialLabel[lang] : zh ? 'Hedra · 付费' : 'Hedra · Paid'}
                 </button>
               )}
               <button
@@ -1540,7 +1551,7 @@ function Undercover(props: TableProps) {
                   ? '内置题库，五名本地对手，无需联网。'
                   : 'Play offline with five bots and a built-in word list.'}
             </p>
-            {live && !budgetBlocked && <strong>{paidNotice(zh)}</strong>}
+            {live && !budgetBlocked && <strong>{liveNotice(zh)}</strong>}
             {!busy && budgetBlocked ? (
               <>
                 <p role="alert">
@@ -1668,7 +1679,7 @@ function Undercover(props: TableProps) {
         {error && (r || !budgetBlocked) && <p role="alert">{problemText(error, zh, mask, service)}</p>}
         {pending && !busy && (
           <div className="ac-row">
-            {live && !budgetBlocked && <small>{paidNotice(zh)}</small>}
+            {live && !budgetBlocked && <small>{liveNotice(zh)}</small>}
             {!error && <span>{zh ? '有一步尚未确认' : 'One action pending'}</span>}
             {error?.error !== 'expired' && !budgetBlocked && (
               <button disabled={remaining > 0} className="ac-go" onClick={() => send(pending)}>

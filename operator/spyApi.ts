@@ -1,3 +1,4 @@
+import { trustedTableRequest, type HostedTable } from './tableTrust';
 import { resolveLineup, type HedraModel } from '../src/hedraRoster';
 import { createHeistTable } from './heistTable';
 import type { Connect } from 'vite';
@@ -7,10 +8,10 @@ import { createTopicDeck } from './spyTopics';
 import { hedraProvider } from './hedraLive';
 import type { Gateway, ServerMonitor } from './sentryServer';
 
-function liveTables(gateway: Gateway, telemetry?: ServerMonitor, entrants?: HedraModel[]) {
+function liveTables(gateway: Gateway, telemetry?: ServerMonitor, entrants?: HedraModel[], hosted?: HostedTable) {
   const monitor = telemetry?.forProvider(gateway);
   const create = (planning = false) => {
-    const source = entrants ? hedraProvider(planning, undefined, entrants) : hedraProvider(planning);
+    const source = hosted || entrants ? hedraProvider(planning, hosted?.connection, entrants) : hedraProvider(planning);
     return monitor?.provider(planning ? 'heist' : 'undercover', source, entrants) ?? source;
   };
   const spy = () => {
@@ -42,8 +43,11 @@ function liveTables(gateway: Gateway, telemetry?: ServerMonitor, entrants?: Hedr
 export function casinoApi(
   telemetry?: ServerMonitor,
   allowHedra = process.env.CASINO_HEDRA_LIVE === '1',
+  hosted?: HostedTable,
 ): Connect.NextHandleFunction {
-  const room = allowHedra ? liveTables('hedra', telemetry) : undefined;
+  let spyStarted = false;
+  let trialLineup: string | undefined;
+  const room = allowHedra ? liveTables('hedra', telemetry, undefined, hosted) : undefined;
   // A match can only resume in the exact roster that started it. The global
   // provider quota still applies across all roster permutations.
   // The Heist client creates its ID before the first request. A replayed start
@@ -54,6 +58,11 @@ export function casinoApi(
     const table = req.url === '/api/heist' ? 'heist' : req.url === '/api/undercover' ? 'undercover' : null;
     if (!table) return next();
     const send = (code: number, payload: unknown) => {
+      if (hosted?.trial) {
+        res.setHeader('X-Casino-Left', String(hosted.trial.remaining()));
+        const result = payload as { error?: string; issue?: string };
+        if (result?.error === 'budget' || result?.issue === 'budget') res.setHeader('X-Casino-Budget', 'blocked');
+      }
       res.writeHead(code, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
@@ -61,15 +70,7 @@ export function casinoApi(
       });
       res.end(JSON.stringify(payload));
     };
-    const host = req.headers.host ?? '';
-    if (
-      req.method !== 'POST' ||
-      !/^((127\.0\.0\.1)|localhost):\d+$/.test(host) ||
-      req.headers.origin !== 'http://' + host ||
-      req.headers['content-type'] !== 'application/json' ||
-      req.headers['x-casino-table'] !== table ||
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')
-    )
+    if (!trustedTableRequest(req, hosted?.origin) || req.headers['x-casino-table'] !== table)
       return send(403, { error: 'invalid' });
     const gateway = req.headers['x-casino-provider'];
     if (gateway !== 'hedra') return send(403, { error: 'invalid' });
@@ -97,6 +98,10 @@ export function casinoApi(
       }
       let target = room;
       const header = req.headers['x-casino-models'];
+      if (hosted?.trial) {
+        if (table === 'heist' && cmd?.id !== 'heistRace-' + hosted.trial.round) return send(400, { error: 'invalid' });
+        if (trialLineup !== undefined && (header ?? '') !== trialLineup) return send(400, { error: 'invalid' });
+      }
       if (header !== undefined) {
         if (typeof header !== 'string') return send(400, { error: 'invalid' });
         const ids = header.split(',');
@@ -114,12 +119,13 @@ export function casinoApi(
               table === 'heist' ? { status: 'failed', counts: [], done: [], issue: 'expired' } : { error: 'expired' },
             );
           if (selectedRooms.size >= 120) return send(429, { error: 'busy' });
-          entry = { tables: liveTables('hedra', telemetry, roster), last: now };
+          entry = { tables: liveTables('hedra', telemetry, roster, hosted), last: now };
           selectedRooms.set(key, entry);
         }
         entry.last = now;
         target = entry.tables;
       }
+      if (hosted?.trial) trialLineup ??= String(header ?? '');
       const dispatch = async () => {
         try {
           if (table === 'heist') {
@@ -133,7 +139,12 @@ export function casinoApi(
             if (reply.status !== 'failed' || reply.issue !== 'expired') locks.set(cmd.id, { key, at: now });
             return send(200, reply);
           }
-          send(200, await target.undercover()(cmd));
+          const starting = hosted?.trial && cmd?.kind === 'start';
+          if (starting && spyStarted) return send(409, { error: 'busy' });
+          if (starting) spyStarted = true;
+          const reply = await target.undercover()(cmd);
+          if (starting && 'error' in reply) spyStarted = false;
+          send(200, reply);
         } catch {
           monitor?.report(table, 'offline');
           send(503, { error: 'offline' });

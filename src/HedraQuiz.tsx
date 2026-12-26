@@ -1,3 +1,4 @@
+import { isTrial } from './hostedAccess';
 import { useEffect, useRef, useState } from 'react';
 import { maxEntrants } from './hedraRoster';
 import { requestMove, hedraError, type ModelMove, type PaidGame } from './hedraGames';
@@ -198,7 +199,12 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
               ? '正在答题…'
               : 'Answering…'}
       </span>
-      {!!error && <button onClick={() => execute(job)}>{zh ? '仅重试缺失回答 · 付费' : 'Retry missing · Paid'}</button>}
+      {!!error && (
+        <button onClick={() => execute(job)}>
+          {zh ? '仅重试缺失回答' : 'Retry missing'}
+          {!isTrial() && (zh ? ' · 付费' : ' · Paid')}
+        </button>
+      )}
       <button onClick={cancel}>{zh ? '取消 · 不扣筹码' : 'Cancel · No chips'}</button>
     </div>
   );

@@ -2,6 +2,7 @@ import { hedraEnabled } from './hedraGames';
 import { botIcon, flaskIcon, Frame, pixels, sparkle, sprite, spyIcon } from './CasinoArt';
 import { specials, isArcade, games, gameFor, type GameId } from './games';
 import './lobby.css';
+import { HedraAccess } from './HedraAccess';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode, TouchEvent } from 'react';
 import type { Lang, Text } from './lab';
@@ -707,7 +708,14 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
           {trophyIcon}
           <span>{zh ? '名人堂' : 'Hall of Fame'}</span>
         </a>
-        <button className="lobby-btn lobby-help" type="button" onClick={() => open('help')} aria-haspopup="dialog">
+        <HedraAccess lang={lang} />
+        <button
+          className="lobby-btn lobby-help"
+          aria-label={zh ? '帮助' : 'Help'}
+          type="button"
+          onClick={() => open('help')}
+          aria-haspopup="dialog"
+        >
           <Frame tone="plum" />
           <b aria-hidden="true">?</b>
           <span>{zh ? '帮助' : 'Help'}</span>

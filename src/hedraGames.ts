@@ -1,9 +1,11 @@
+import { gameFetch, hosted, sessionInfo, isTrial } from './hostedAccess';
 import { hedraHeistModels, hedraModels, maxEntrants, type HedraGuardIssue } from './hedraRoster';
 export const tableModels = hedraHeistModels;
-export const hedraEnabled =
-  import.meta.env?.VITE_HEDRA_LIVE === '1' &&
-  typeof window !== 'undefined' &&
-  /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(window.location.origin);
+export const hedraEnabled = hosted
+  ? !!sessionInfo() || isTrial()
+  : import.meta.env?.VITE_HEDRA_LIVE === '1' &&
+    typeof window !== 'undefined' &&
+    /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(window.location.origin);
 export type PaidGame = 'blackjack' | 'holdem' | 'flower' | 'dice' | 'derby' | 'arena';
 export type ModelMove = {
   model: string;
@@ -18,16 +20,13 @@ export type ModelMove = {
   evidence?: string;
 };
 export const guardMessages = {
-  budget: ['The local Hedra budget cannot cover this request.', '本机 Hedra 预算不足，已暂停付费请求。'],
-  ledger: [
-    'Could not verify the local Hedra budget records. Requests paused.',
-    '无法核实本机 Hedra 预算记录，已暂停付费请求。',
-  ],
+  budget: ['The Hedra budget cannot cover this request.', 'Hedra 预算不足，已暂停付费请求。'],
+  ledger: ['Could not verify the Hedra budget records. Requests paused.', '无法核实Hedra 预算记录，已暂停付费请求。'],
   pricing: ['Could not verify Hedra model prices. Requests paused.', '无法核实 Hedra 模型价格，已暂停付费请求。'],
 } as const satisfies Record<HedraGuardIssue, readonly [string, string]>;
 const failures = {
   ...guardMessages,
-  offline: ['Hedra is unavailable. Check the local server and API key.', 'Hedra 暂不可用，请检查本地服务和密钥。'],
+  offline: ['Hedra is unavailable. Check your connection and API key.', 'Hedra 暂不可用，请检查网络和密钥。'],
   invalid: ['Invalid table state.', '牌局状态无效。'],
   busy: ['Hedra is busy. Wait before retrying.', 'Hedra 繁忙，请稍后重试。'],
   model: ['Hedra returned no valid move.', 'Hedra 没有返回有效行动。'],
@@ -58,7 +57,7 @@ export async function requestMove(
   const timeout = AbortSignal.timeout(game === 'derby' ? 75000 : 55000);
   let data;
   try {
-    const res = await fetch('/api/hedra-move', {
+    const res = await gameFetch('/api/hedra-move', {
       method: 'POST',
       cache: 'no-store',
       mode: 'same-origin',

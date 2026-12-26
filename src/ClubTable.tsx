@@ -26,6 +26,7 @@ import {
 } from './clubGame';
 import { clubEntrants, clubModelSeat, hedraClubMatch, nextMatch, restore } from './clubRun';
 import { hedraEnabled, hedraError, requestMove } from './hedraGames';
+import { beginTrial, isTrial } from './hostedAccess';
 import { ModelPicker, useLineup } from './ModelPicker';
 import { rankThree } from './threeCard';
 import { beep } from './tableFx';
@@ -184,7 +185,9 @@ export function ClubTable({
   const live = !!g && !done && !picking;
   const suspended = live && paid && (!confirmed || !hedraEnabled);
   const modelTurn = live && paid && !g?.pause && (watch || actor !== 0);
-  const source = paid ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI');
+  const trial = isTrial();
+  const hedraLabel = trial ? t('Hedra · Trial', 'Hedra · 体验') : t('Hedra · Paid', 'Hedra · 付费');
+  const source = paid ? hedraLabel : t('Local bots', '本地 AI');
   useEffect(() => {
     try {
       sessionStorage.setItem(storage, JSON.stringify(run));
@@ -264,6 +267,7 @@ export function ClubTable({
 
   function startHedra() {
     if (!hedraEnabled || started || chips < 10 || (watch && picked === undefined)) return;
+    if (!beginTrial(kind, run.id.slice(kind.length + 1))) return;
     setRun(
       hedraClubMatch({ ...run, assignment: mask.assignment }, watch, kind, chips, profiles, stake, undefined, entrants),
     );
@@ -468,7 +472,7 @@ export function ClubTable({
                       setRun({ ...run, id: kind + '-' + crypto.randomUUID(), hedra: value, pick: undefined });
                   }}
                 >
-                  {value ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI')}
+                  {value ? hedraLabel : t('Local bots', '本地 AI')}
                 </button>
               ))}
             </div>
@@ -515,7 +519,11 @@ export function ClubTable({
           <strong>{banner}</strong>
           <span>{sub}</span>
           {paid && !started && (
-            <small>{t('Each AI turn uses prepaid Hedra credit.', '每次 AI 行动都会消耗 Hedra 预付额度。')}</small>
+            <small>
+              {trial
+                ? t('All AI moves count as one game.', '整场 AI 行动只计 1 局体验。')
+                : t('Each AI turn uses prepaid Hedra credit.', '每次 AI 行动都会消耗 Hedra 预付额度。')}
+            </small>
           )}
           {suspended && (
             <small role="alert">
@@ -523,7 +531,9 @@ export function ClubTable({
                 ? t('Hedra offline', 'Hedra 未启用')
                 : failure
                   ? hedraError(failure, zh)
-                  : t('Paused. Resume to spend Hedra credit.', '已暂停，继续将消耗 Hedra 额度。')}
+                  : trial
+                    ? t('Game paused.', '对局已暂停。')
+                    : t('Paused. Resume to spend Hedra credit.', '已暂停，继续将消耗 Hedra 额度。')}
             </small>
           )}
           {watch && !done && !dice && (
@@ -562,11 +572,18 @@ export function ClubTable({
                 <button
                   className="pt-primary"
                   onClick={() => {
+                    if (!failure && !beginTrial(kind, run.id.slice(kind.length + 1))) return;
                     fail(undefined);
                     confirm(true);
                   }}
                 >
-                  {failure ? t('Retry · Paid', '重试 · 付费') : t('Resume · Paid', '继续 · 付费')}
+                  {trial
+                    ? failure
+                      ? t('Retry', '重试')
+                      : t('Resume', '继续')
+                    : failure
+                      ? t('Retry · Paid', '重试 · 付费')
+                      : t('Resume · Paid', '继续 · 付费')}
                 </button>
               )}
               <button className="bj-review" onClick={next}>
@@ -598,7 +615,7 @@ export function ClubTable({
                 />
               ))}
               <button className="pt-primary" onClick={startHedra} disabled={picked === undefined}>
-                {t('Bet · Paid', '确认下注 · 付费')}
+                {trial ? t('Lock pick', '确认下注') : t('Bet · Paid', '确认下注 · 付费')}
               </button>
             </>
           ) : !g ? (
@@ -622,7 +639,7 @@ export function ClubTable({
               }}
             >
               {dice ? t('Roll dice', '摇骰子') : t('Deal', '发牌')}
-              {paid && t(' · Paid', ' · 付费')}
+              {paid && !trial && t(' · Paid', ' · 付费')}
             </button>
           ) : !g.active.includes(0) ? (
             <>
@@ -714,12 +731,17 @@ export function ClubTable({
           </>
         )}
         <p>
-          {paid
+          {paid && trial
             ? t(
-                `${opponents.length} Hedra models play live. Each model action and retry spends prepaid API credit. Calls already sent may still be billed after cancellation.`,
-                `${opponents.length} 位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消后已发出的请求仍可能计费。`,
+                'Play and Pick share three free games. Retrying a move stays in the same game.',
+                '亲自上桌和押冠军共用 3 局免费体验。同局重试不额外计次。',
               )
-            : t('Three local bots. Hover or tap a seat for details.', '对手为三位本地 AI。悬停或点按座位查看解读。')}
+            : paid
+              ? t(
+                  `${opponents.length} Hedra models play live. Each model action and retry spends prepaid API credit. Calls already sent may still be billed after cancellation.`,
+                  `${opponents.length} 位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消后已发出的请求仍可能计费。`,
+                )
+              : t('Three local bots. Hover or tap a seat for details.', '对手为三位本地 AI。悬停或点按座位查看解读。')}
         </p>
         {paid && !watch && <p>{t('Cancelling an unfinished hand costs no chips.', '取消未完对局不扣筹码。')}</p>}
         {paid && watch && (

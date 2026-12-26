@@ -1,3 +1,4 @@
+import { beginTrial, hosted, isTrial } from './hostedAccess';
 import { hedraEnabled, hedraError } from './hedraGames';
 import { useQuiz, type QuizJob } from './HedraQuiz';
 import { ModelPicker, useLineup } from './ModelPicker';
@@ -326,6 +327,7 @@ export default function Derby(props: TableProps) {
   const names = models.map((m) => m.short);
   const fullNames = models.map((m) => m.name);
   const quiz = useQuiz('derby', zh);
+  const trial = isTrial();
   const [history, refresh] = useState(() => derbyHistory(models, profile));
   const [course, setCourse] = useState(game?.course ?? 0);
   const [ids, setIds] = useState(() => game?.ids ?? draw(course));
@@ -430,19 +432,24 @@ export default function Derby(props: TableProps) {
   }
   function launch() {
     if (!hedraEnabled || quiz.busy || run || pick < 0) return;
+    const roundId = crypto.randomUUID();
+    if (!beginTrial('derby', roundId)) return;
     setFocus(-1);
     const pending: DerbyPending = { modelIds: models.map((m) => m.id), done: [], tools: [] };
-    const locked = start({
-      course,
-      ids,
-      pick,
-      pos: 0,
-      odds,
-      field,
-      guess: field.blind ? guess : undefined,
-      derbyProfile: 'reasoning',
-      pending,
-    });
+    const locked = start(
+      {
+        course,
+        ids,
+        pick,
+        pos: 0,
+        odds,
+        field,
+        guess: field.blind ? guess : undefined,
+        derbyProfile: 'reasoning',
+        pending,
+      },
+      roundId,
+    );
     if (locked) collect(locked, { tasks: raceTasks(ids, models), done: new Map(), tools: new Map() });
   }
   function cancelRace() {
@@ -485,13 +492,8 @@ export default function Derby(props: TableProps) {
                   else if (race.job) collect(run, race.job);
                 }}
               >
-                {quiz.busy
-                  ? zh
-                    ? '仅重试缺失回答 · 付费'
-                    : 'Retry missing · Paid'
-                  : zh
-                    ? '继续答题 · 付费'
-                    : 'Resume answers · Paid'}
+                {quiz.busy ? (zh ? '仅重试缺失回答' : 'Retry missing') : zh ? '继续答题' : 'Resume answers'}
+                {!trial && (zh ? ' · 付费' : ' · Paid')}
               </button>
             )}
             <button onClick={cancelRace}>{zh ? '取消 · 不扣筹码' : 'Cancel · No chips'}</button>
@@ -500,13 +502,19 @@ export default function Derby(props: TableProps) {
       )}
       {previewing && !hedraEnabled && (
         <p className="ac-row" role="status">
-          {zh ? '赛马需在本机启用 Hedra 实时推理。' : 'This race requires live Hedra on the local server.'}
+          {hosted ? (
+            <a href="#connect">{zh ? '连接 Hedra 后开始实时对局' : 'Connect Hedra to play live'}</a>
+          ) : zh ? (
+            '赛马需在本机启用 Hedra 实时推理。'
+          ) : (
+            'This race requires live Hedra on the local server.'
+          )}
         </p>
       )}
       {previewing && hedraEnabled && (
         <div className="dr-live">
           <div className="ac-row">
-            <strong>{zh ? 'Hedra · 付费' : 'Hedra · Paid'}</strong>
+            <strong>{trial ? (zh ? 'Hedra · 免费体验' : 'Hedra · Trial') : zh ? 'Hedra · 付费' : 'Hedra · Paid'}</strong>
             <ModelPicker
               game="derby"
               mode="pick"
@@ -519,9 +527,10 @@ export default function Derby(props: TableProps) {
               }}
             />
             <small>
+              {trial ? (zh ? '全程算 1 局体验' : 'One trial per race') : zh ? '开跑后消耗预付额度' : 'Prepaid credit'} ·{' '}
               {zh
-                ? `开跑后消耗预付额度 · ${tools ? '最多 ' : ''}${calls} 次推理 · low · 每次最多 2048 tokens`
-                : `Prepaid credit · ${tools ? 'up to ' : ''}${calls} calls per race · low · 2048 tokens per call`}
+                ? `${tools ? '最多 ' : ''}${calls} 次推理 · low · 每次最多 2048 tokens`
+                : `${tools ? 'up to ' : ''}${calls} calls per race · low · 2048 tokens per call`}
             </small>
           </div>
         </div>
@@ -816,7 +825,7 @@ export default function Derby(props: TableProps) {
                         : 'Includes stake. Tied picks refund.'}
                   </small>
                 </div>
-                {bet(zh ? '付费开跑' : 'Race · Paid', launch, hedraEnabled && pick >= 0)}
+                {bet(trial ? (zh ? '开跑' : 'Race') : zh ? '付费开跑' : 'Race · Paid', launch, hedraEnabled && pick >= 0)}
               </div>
             </>
           ) : end ? (

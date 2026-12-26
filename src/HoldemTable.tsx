@@ -32,6 +32,7 @@ import {
   restoreHand,
 } from './holdemRun';
 import { hedraEnabled, hedraError, requestMove } from './hedraGames';
+import { beginTrial, isTrial } from './hostedAccess';
 import { ModelPicker, useLineup } from './ModelPicker';
 import './holdem.css';
 
@@ -60,6 +61,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
   const locked = !!(g || run.stacks || ticket);
   const live = locked ? run.source === 'hedra' : hedraEnabled && (watch || run.source !== 'classic');
   const handNo = run.handNo ?? 1;
+  const trial = isTrial();
   const lineup = locked ? holdemEntrants(run) : entrants;
   const done = g?.street === 'done';
   const picking = watch && !ticket && !run.game;
@@ -91,6 +93,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
   const continuing = done && canContinue(run, chips) && available;
   const pending = live && !!g && !done && (watch || actor > 0);
   const t = (a: string, b: string) => (lang === 'zh' ? b : a);
+  const hedraLabel = trial ? t('Hedra · Trial', 'Hedra · 体验') : t('Hedra · Paid', 'Hedra · 付费');
   const streets: Record<string, string> = {
     preflop: t('Preflop', '翻牌前'),
     flop: t('Flop', '翻牌'),
@@ -208,7 +211,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
     }
   }
   function startHand(prepared: HandRun) {
-    if (!available) return;
+    if (!available || (live && !beginTrial('holdem', prepared.key.slice('holdem-'.length)))) return;
     const base = { ...prepared, assignment: prepared.assignment ?? mask.assignment };
     const next = live
       ? dealHedra(base, chips, names, profiles, watch ? stake : undefined, lineup)
@@ -403,14 +406,12 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                       });
                   }}
                 >
-                  {paid ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI')}
+                  {paid ? hedraLabel : t('Local bots', '本地 AI')}
                 </button>
               ))}
             </div>
           ) : (
-            <div className="ht-source">
-              {live ? t('Hedra · Paid live', 'Hedra · 付费实时') : t('Local bots · No limit', '本地 AI · 无限注')}
-            </div>
+            <div className="ht-source">{live ? hedraLabel : t('Local bots · No limit', '本地 AI · 无限注')}</div>
           )}
           {live && !locked && (
             <ModelPicker
@@ -437,7 +438,12 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
           {live && choosing && (
             <div className="ht-fees">
               <span>
-                {t('Each AI turn and retry uses prepaid Hedra credit.', '每个 AI 回合和重试都会消耗 Hedra 预付余额。')}
+                {trial
+                  ? t('One trial per hand, including all AI moves.', '每手计 1 局体验，包含所有 AI 行动。')
+                  : t(
+                      'Each AI turn and retry uses prepaid Hedra credit.',
+                      '每个 AI 回合和重试都会消耗 Hedra 预付余额。',
+                    )}
               </span>
             </div>
           )}
@@ -498,7 +504,9 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
               ? t('Hedra is unavailable.', 'Hedra 不可用。')
               : issue
                 ? hedraError(issue, lang === 'zh')
-                : t('Paid hand paused.', '付费牌局已暂停。')}
+                : trial
+                  ? t('Hand paused.', '牌局已暂停。')
+                  : t('Paid hand paused.', '付费牌局已暂停。')}
           </div>
         )}
         <div className="ht-controls">
@@ -512,7 +520,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
               </button>
               {continuing ? (
                 <button key="continue" className="pt-primary" onClick={nextHand}>
-                  {live && !watch ? t('Next hand · Paid', '下一手 · 付费') : t('Next hand', '下一手')}
+                  {live && !watch && !trial ? t('Next hand · Paid', '下一手 · 付费') : t('Next hand', '下一手')}
                 </button>
               ) : (
                 <button key="restart" className="pt-primary" disabled={!ticket && !cannotSettle} onClick={newTable}>
@@ -547,12 +555,12 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                 />
               ))}
               <button className="pt-primary" onClick={start} disabled={run.pick === undefined || !stacks[run.pick]}>
-                {t('Bet · Paid', '付费开局')}
+                {trial ? t('Lock pick', '确认下注') : t('Bet · Paid', '付费开局')}
               </button>
             </>
           ) : !g ? (
             <button className="pt-primary" onClick={start}>
-              {live ? t('Deal · Paid', '付费发牌') : t('Deal', '发牌')}
+              {live && !trial ? t('Deal · Paid', '付费发牌') : t('Deal', '发牌')}
             </button>
           ) : pending ? (
             <>
@@ -563,11 +571,18 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                   <button
                     className="pt-primary"
                     onClick={() => {
+                      if (!issue && !beginTrial('holdem', run.key.slice('holdem-'.length))) return;
                       fail(null);
                       enable(true);
                     }}
                   >
-                    {issue ? t('Retry · Paid', '付费重试') : t('Resume · Paid', '付费继续')}
+                    {trial
+                      ? issue
+                        ? t('Retry', '重试')
+                        : t('Resume', '继续')
+                      : issue
+                        ? t('Retry · Paid', '付费重试')
+                        : t('Resume · Paid', '付费继续')}
                   </button>
                 )
               )}
@@ -642,10 +657,15 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
         </p>
         {live && (
           <p>
-            {t(
-              'Each AI move and retry uses prepaid credit. Cancelling stops further turns without settling chips. Prior or in-flight requests may still cost credit.',
-              'AI 每步行动和重试消耗预付余额。取消只会停止后续行动，不结算筹码，已发出的请求仍可能计费。',
-            )}
+            {trial
+              ? t(
+                  'Play and Pick share three free hands. Continuing with the same stacks starts a new hand.',
+                  '亲自上桌和押冠军共用 3 局免费体验。带着原有筹码续局也算新的一手。',
+                )
+              : t(
+                  'Each AI move and retry uses prepaid credit. Cancelling stops further turns without settling chips. Prior or in-flight requests may still cost credit.',
+                  'AI 每步行动和重试消耗预付余额。取消只会停止后续行动，不结算筹码，已发出的请求仍可能计费。',
+                )}
           </p>
         )}
         <p>{t('Virtual chips only. No cash value.', '仅限虚拟筹码，无现金价值。')}</p>

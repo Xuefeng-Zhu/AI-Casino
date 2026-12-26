@@ -1,3 +1,4 @@
+import { TrialMeter } from './HedraAccess';
 import { isArcade, arcadeTitle, parseGame, games, gameFor, type GameId } from './games';
 import { Component, lazy, Suspense, type ReactNode } from 'react';
 import { reportProblem, startMonitoring } from './monitor';
@@ -258,41 +259,57 @@ function App() {
       </Suspense>
     );
   if (route.page === 'lobby') return <Lobby lang={lang} toggle={toggle} />;
-  if (route.page === 'table') {
-    if (isArcade(route.mode))
-      return (
-        <Suspense fallback={<main className="pt" aria-busy="true" />}>
-          <Arcade mode={route.mode} key={route.mode} lang={lang} toggle={toggle} />
-        </Suspense>
-      );
-    if (route.mode === 'dice' || route.mode === 'diceRace' || route.mode === 'flower' || route.mode === 'flowerRace')
-      return (
-        <Suspense fallback={<main className="pt" aria-busy="true" />}>
-          <ClubTable
-            key={route.mode}
-            kind={route.mode.startsWith('dice') ? 'dice' : 'flower'}
-            watch={route.mode.endsWith('Race')}
-            lang={lang}
-            toggle={toggle}
-          />
-        </Suspense>
-      );
-    if (route.mode === 'holdem' || route.mode === 'pokerRace')
-      return <HoldemTable key={route.mode} watch={route.mode === 'pokerRace'} lang={lang} toggle={toggle} />;
-    if (route.mode === 'race')
-      return (
-        <Suspense fallback={<main className="pt" aria-busy="true" />}>
-          <RaceTable lang={lang} toggle={toggle} />
-        </Suspense>
-      );
-    if (route.mode === 'blackjack') return <BlackjackTable lang={lang} toggle={toggle} />;
+  if (route.page === 'table')
+    return (
+      <>
+        <TrialMeter mode={route.mode} lang={lang} />
+        <GamePage route={route} lang={lang} toggle={toggle} />
+      </>
+    );
+  return <Lab lang={lang} toggle={toggle} route={route} />;
+}
+
+function GamePage({
+  route,
+  lang,
+  toggle,
+}: {
+  route: Extract<Route, { page: 'table' }>;
+  lang: Lang;
+  toggle: () => void;
+}) {
+  if (isArcade(route.mode))
     return (
       <Suspense fallback={<main className="pt" aria-busy="true" />}>
-        <Table key={route.mode} lang={lang} toggle={toggle} mode={route.mode} />
+        <Arcade mode={route.mode} key={route.mode} lang={lang} toggle={toggle} />
       </Suspense>
     );
-  }
-  return <Lab lang={lang} toggle={toggle} route={route} />;
+  if (route.mode === 'dice' || route.mode === 'diceRace' || route.mode === 'flower' || route.mode === 'flowerRace')
+    return (
+      <Suspense fallback={<main className="pt" aria-busy="true" />}>
+        <ClubTable
+          key={route.mode}
+          kind={route.mode.startsWith('dice') ? 'dice' : 'flower'}
+          watch={route.mode.endsWith('Race')}
+          lang={lang}
+          toggle={toggle}
+        />
+      </Suspense>
+    );
+  if (route.mode === 'holdem' || route.mode === 'pokerRace')
+    return <HoldemTable key={route.mode} watch={route.mode === 'pokerRace'} lang={lang} toggle={toggle} />;
+  if (route.mode === 'race')
+    return (
+      <Suspense fallback={<main className="pt" aria-busy="true" />}>
+        <RaceTable lang={lang} toggle={toggle} />
+      </Suspense>
+    );
+  if (route.mode === 'blackjack') return <BlackjackTable lang={lang} toggle={toggle} />;
+  return (
+    <Suspense fallback={<main className="pt" aria-busy="true" />}>
+      <Table key={route.mode} lang={lang} toggle={toggle} mode={route.mode} />
+    </Suspense>
+  );
 }
 
 // Only expose validated route names. In particular, the hash can include a Lab import or model ID.

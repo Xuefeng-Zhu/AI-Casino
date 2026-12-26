@@ -1,0 +1,21 @@
+[Unit]
+Description=AI Casino with Hedra sessions
+After=network-online.target
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ai-casino/current
+Environment=PORT=24189
+Environment=HOST=0.0.0.0
+EnvironmentFile=/etc/ai-casino/origin
+ExecStart=/usr/local/bin/node /opt/ai-casino/current/server.mjs
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+InaccessiblePaths=-/data
+LimitCORE=0
+UMask=0077
+[Install]
+WantedBy=multi-user.target

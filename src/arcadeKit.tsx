@@ -37,10 +37,10 @@ export function useGame<T extends { id: string; stake: number }>(props: Props) {
     const last = current.current;
     if (last?.id === id) update({ ...last, ...fields });
   }
-  function start(data: Omit<T, 'id' | 'stake'>) {
+  function start(data: Omit<T, 'id' | 'stake'>, roundId = crypto.randomUUID()) {
     if (chips < stake) return;
     beep(440, 660, 880);
-    const next = { ...data, id: mode + '-' + crypto.randomUUID(), stake } as T;
+    const next = { ...data, id: mode + '-' + roundId, stake } as T;
     update(next);
     return next;
   }

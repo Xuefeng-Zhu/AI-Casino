@@ -1,6 +1,8 @@
+import { hosted } from './hostedAccess';
 import type { HedraModel } from './hedraRoster';
 import { ModelPicker, useLineup } from './ModelPicker';
 import { hedraEnabled } from './hedraGames';
+import { beginTrial, isTrial } from './hostedAccess';
 import { hedraRace, runHedraRace, useBjRequest, raceRoster, recordRace, type HedraRace } from './blackjackLive';
 import { HallLink } from './HallLink';
 import { usePlayback } from './Playback';
@@ -65,9 +67,13 @@ export function RaceTable({ lang, toggle }: Props) {
         <p className="bj-banner bj-error" role="status">
           <strong>{zh ? 'Hedra 未启用' : 'Hedra is offline'}</strong>
           <small>
-            {zh
-              ? '押冠军需要至少三位在线模型。可先和本地策略 AI 练习。'
-              : 'Pick the Champ needs at least three live models. Practice against the local EV Bot instead.'}
+            {hosted ? (
+              <a href="#connect">{zh ? '连接 Hedra 后开始实时对局' : 'Connect Hedra to play live'}</a>
+            ) : zh ? (
+              '押冠军需要至少三位在线模型。可先和本地策略 AI 练习。'
+            ) : (
+              'Pick the Champ needs at least three live models. Practice against the local EV Bot instead.'
+            )}
           </small>
         </p>
         <div className="bj-rail">
@@ -83,6 +89,7 @@ export function RaceTable({ lang, toggle }: Props) {
 
 function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
   const { chips, settleRace, refill } = usePurse();
+  const trial = isTrial();
   const [entrants, setEntrants] = useLineup('race', 3);
   const [run, setRun] = useState(() => saved ?? freshLive(entrants));
   const [pick, setPick] = useState<number | null>(null);
@@ -173,6 +180,7 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
       beep(330, 480);
       playback.start();
     }
+    if (!pending.current && !beginTrial('blackjack')) return;
     const hand = pending.current ?? structuredClone(race);
     pending.current = hand;
     void request.run(
@@ -238,7 +246,11 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
         <strong>{announce()}</strong>
         <small>
           {request.error ||
-            (ticket ? t('Hedra live', 'Hedra 实时') : t('Hedra · Uses prepaid credit', 'Hedra · 消耗预付额度'))}
+            (ticket
+              ? t('Hedra live', 'Hedra 实时')
+              : trial
+                ? t('Hedra · Free trial', 'Hedra · 免费体验')
+                : t('Hedra · Uses prepaid credit', 'Hedra · 消耗预付额度'))}
         </small>
       </p>
       <div className="rc-seats" data-count={roster.length} style={{ '--count': roster.length } as CSSProperties}>
@@ -347,8 +359,12 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
             {request.busy
               ? t('Waiting…', '等待中…')
               : request.error
-                ? t('Retry · Paid', '付费重试')
-                : t('Lock · Paid', '付费开局')}
+                ? trial
+                  ? t('Retry', '重试')
+                  : t('Retry · Paid', '付费重试')
+                : trial
+                  ? t('Lock pick', '确认下注')
+                  : t('Lock · Paid', '付费开局')}
           </button>
         )}
       </div>
@@ -367,9 +383,15 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
         <h2>{raceName[lang]}</h2>
         <p>
           {t(
-            `${roster.length} Hedra models play a fresh single deck. Naturals are redrawn so every seat gets a decision. Each sees only its cards and the dealer upcard. Locking in uses prepaid credit. A failed hand costs no chips but completed calls can still be billed.`,
-            `${roster.length} 位 Hedra 模型从同一副牌独立发牌，遇到起手 21 点重发，确保每家都有决策机会。各自只看到自己的牌和庄家明牌。确认开局后使用预付额度。失败不扣筹码，已调用部分仍可能计费。`,
-          )}
+            `${roster.length} Hedra models play a fresh single deck. Naturals are redrawn so every seat gets a decision. Each sees only its cards and the dealer upcard.`,
+            `${roster.length} 位 Hedra 模型从同一副牌独立发牌，遇到起手 21 点重发，确保每家都有决策机会。各自只看到自己的牌和庄家明牌。`,
+          )}{' '}
+          {trial
+            ? t('Play and Pick share three free hands.', '亲自上桌和押冠军共用 3 局免费体验。')
+            : t(
+                'Locking in uses prepaid credit. A failed hand costs no chips but completed calls can still be billed.',
+                '确认开局后使用预付额度。失败不扣筹码，已调用部分仍可能计费。',
+              )}
         </p>
         <p>
           {t(

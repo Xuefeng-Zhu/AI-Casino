@@ -1,3 +1,4 @@
+import { hosted } from './hostedAccess';
 import { Modes } from './Modes';
 import type { Lang } from './lab';
 
@@ -25,9 +26,13 @@ export function ClubUnavailable({
         <div className="ht-announcement" role="status">
           <strong>{zh ? '押冠军需要 Hedra 实时推理' : 'Pick the Champ requires live Hedra'}</strong>
           <span>
-            {zh
-              ? '当前未启用。你可以与本地 AI 对战。'
-              : 'It’s unavailable here. You can still play against local bots.'}
+            {hosted ? (
+              <a href="#connect">{zh ? '连接 Hedra 后开始实时对局' : 'Connect Hedra to play live'}</a>
+            ) : zh ? (
+              '当前未启用。你可以与本地 AI 对战。'
+            ) : (
+              'It’s unavailable here. You can still play against local bots.'
+            )}
           </span>
         </div>
         <a className="pt-primary" href={'#table/' + game + '/play'}>

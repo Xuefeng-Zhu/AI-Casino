@@ -1,3 +1,4 @@
+import { trustedTableRequest, type HostedTable } from './tableTrust';
 import type { Connect } from 'vite';
 import { guardIssue, HedraOutputLimit } from './hedraGuard';
 import { hedraProvider } from './hedraLive';
@@ -127,21 +128,26 @@ export async function decide(
 // Reject duplicate paid turns during the one-minute request window.
 export function moveApi(
   enabled: boolean,
-  source: (seat: number, selected: HedraModel, mode: 'table' | 'derby') => Source = (seat, selected, mode) =>
-    hedraProvider(
-      mode,
-      undefined,
-      Array.from({ length: Math.max(roster.length, seat + 1) }, (_, i) =>
-        i === seat ? selected : (roster[i] ?? hedraModels[i]),
-      ),
-    ),
+  source?: (seat: number, selected: HedraModel, mode: 'table' | 'derby') => Source,
+  hosted?: HostedTable,
 ): Connect.NextHandleFunction {
+  const provide: NonNullable<typeof source> =
+    source ??
+    ((seat, selected, mode) =>
+      hedraProvider(
+        mode,
+        hosted?.connection,
+        Array.from({ length: Math.max(roster.length, seat + 1) }, (_, i) =>
+          i === seat ? selected : (roster[i] ?? hedraModels[i]),
+        ),
+      ));
   let active = 0;
   const recent = new Map<string, number>();
   const games = ['holdem', 'blackjack', 'flower', 'dice', 'derby', 'arena'];
   return async (req, res, next) => {
     if (req.url !== '/api/hedra-move') return next();
     const send = (code: number, data: unknown) => {
+      if (hosted?.trial) res.setHeader('X-Casino-Left',String(hosted.trial.remaining()));
       res.writeHead(code, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
@@ -149,16 +155,7 @@ export function moveApi(
       });
       res.end(JSON.stringify(data));
     };
-    const host = req.headers.host ?? '';
-    if (
-      !enabled ||
-      req.method !== 'POST' ||
-      !/^(127\.0\.0\.1|localhost):\d+$/.test(host) ||
-      req.headers.origin !== 'http://' + host ||
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') ||
-      req.headers['content-type'] !== 'application/json' ||
-      req.headers['x-casino-provider'] !== 'hedra'
-    )
+    if (!enabled || !trustedTableRequest(req, hosted?.origin) || req.headers['x-casino-provider'] !== 'hedra')
       return send(403, { error: 'offline' });
     let p: Prompt, seat: number, id: string, model: HedraModel;
     try {
@@ -196,7 +193,7 @@ export function moveApi(
     recent.set(id, now);
     active++;
     try {
-      const decision = await decide(p, seat, source(seat, model, derby ? 'derby' : 'table'), model.id);
+      const decision = await decide(p, seat, provide(seat, model, derby ? 'derby' : 'table'), model.id);
       return send(200, derby ? { ...decision, derbyProfile: 'reasoning' } : decision);
     } catch (e) {
       if (derby && e instanceof HedraOutputLimit && e.model === model.id)
@@ -211,7 +208,7 @@ export function moveApi(
             : msg === 'Unconfigured' || msg.includes('transport') || msg.includes('HTTP')
               ? 'offline'
               : 'model');
-      return send(503, { error });
+      return send(hosted?.trial && error==='budget' ? 402 : 503, { error });
     } finally {
       active--;
     }

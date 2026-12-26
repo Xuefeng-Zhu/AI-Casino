@@ -1,3 +1,4 @@
+import { beginTrial, isTrial } from './hostedAccess';
 import { podium, recordLiveMatch } from './liveStats';
 import { HallLink } from './HallLink';
 import { useState } from 'react';
@@ -69,7 +70,7 @@ export function arenaBet(results: number[], pick: number) {
   };
 }
 
-// Only completed, user-funded stages are resumable. Never issue a request
+// Only completed stages are resumable. Never issue a request
 // on reload. Reconstruct prompts and model names from the shipped catalogs.
 type Stage = {
   key: string;
@@ -166,6 +167,7 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
   const mask = useIdentity(key, names, lang, { pick: trap ? null : pick, assignment: saved?.assignment });
   const order = trap ? [0, 1] : mask.order;
   const quiz = useQuiz('arena', zh);
+  const trial = isTrial();
   const stake = chips < amount ? 10 : amount;
   const before = arenaScores(cards, size, original, 0);
   const after = arenaScores(cards, size, modified, 1);
@@ -265,7 +267,7 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
       </header>
       <div className="ac-wrap">
         <div className="ha-ribbon">
-          <strong>HEDRA · {t('LIVE', '实时')}</strong>
+          <strong>HEDRA · {trial ? t('TRIAL', '免费体验') : t('LIVE', '实时')}</strong>
           {!ready && !quiz.busy && !match.some(Boolean) && (
             <ModelPicker
               game={mode}
@@ -436,20 +438,22 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                   ))}
                   <button
                     className="ac-go"
-                    onClick={() =>
+                    onClick={() => {
+                      if (!beginTrial(mode, key.slice(-36))) return;
                       quiz.begin(tasks('original'), (answers) => {
                         checkpoint(answers);
                         record(answers);
-                      })
-                    }
+                      });
+                    }}
                   >
-                    {t('Run originals · Paid', '原题实测 · 付费')} ▸
+                    {trial ? t('Run originals', '原题实测') : t('Run originals · Paid', '原题实测 · 付费')} ▸
                   </button>
                 </div>
                 <small>
-                  {t('Prepaid Hedra credit. Each stage uses ', '消耗 Hedra 预付额度。原题与改题两阶段各 ')}
-                  {calls}
-                  {t(' calls. Retries also cost credit.', ' 次调用。重试也计费。')}
+                  {trial
+                    ? t('Both stages count as one trial hand.', '原题与改题合计 1 局体验。')
+                    : t('Prepaid Hedra credit, including retries.', '消耗 Hedra 预付额度，重试也计费。')}{' '}
+                  {t(`Each stage uses ${calls} calls.`, `每阶段调用 ${calls} 次。`)}
                 </small>
               </>
             ) : (
@@ -465,7 +469,7 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                     }
                   >
                     <Eye />
-                    {t(`Peek · ${perTrial} paid calls`, `偷看首答 · 付费 ${perTrial} 次`)}
+                    {trial ? t('Peek', '偷看首答') : t(`Peek · ${perTrial} paid calls`, `偷看首答 · 付费 ${perTrial} 次`)}
                   </button>
                 )}
                 {mode === 'showdown' && (
@@ -481,11 +485,12 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                     </button>
                   ))}
                   <button className="ac-go" disabled={pick === undefined} onClick={lock}>
-                    {t('Lock pick · Paid', '确认竞猜 · 付费')} ▸
+                    {trial ? t('Lock pick', '确认竞猜') : t('Lock pick · Paid', '确认竞猜 · 付费')} ▸
                   </button>
                 </div>
                 <small>
-                  {calls - modified.length} {t('paid calls', '次付费调用')} · {t('Net win', '押中净赚')} +
+                  {calls - modified.length} {trial ? t('calls', '次调用') : t('paid calls', '次付费调用')} ·{' '}
+                  {t('Net win', '押中净赚')} +
                   {stake * (trap ? 1 : size - 1) * (bold ? 2 : 1)} ◉ ·{' '}
                   {bold
                     ? t('Ties and smaller margins lose', '平局或分差不足均输')
