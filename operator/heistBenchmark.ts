@@ -1,9 +1,8 @@
 import { parse } from 'acorn';
 import { begin, guards, moves, maps } from '../src/heist';
-import { hedraHeistModels, resolveEntrants, sandboxModels } from '../src/hedraRoster';
+import { hedraHeistModels, resolveLineup, sandboxModels } from '../src/hedraRoster';
 import {
-  inferenceCalls,
-  maxTasks,
+  sandboxLimits,
   repairRounds,
   type StrategyRound,
   type PracticeCase,
@@ -287,7 +286,7 @@ function revisionTurn(system: string, data: object, versions: Version[], best?: 
 // Only the absence of a selection uses the original three. An explicit bad
 // roster must never spend the player's key on a different model.
 export function benchmarkRoster(modelIds?: unknown) {
-  return modelIds === undefined ? hedraHeistModels : resolveEntrants(modelIds, 3, sandboxModels);
+  return modelIds === undefined ? hedraHeistModels : resolveLineup(modelIds, sandboxModels);
 }
 
 export async function runBenchmark(
@@ -299,7 +298,7 @@ export async function runBenchmark(
   const roster = selected;
   if (!Number.isInteger(level) || !maps[level] || typeof alert !== 'boolean') throw Error('Invalid benchmark map');
   if (testClocks.length !== testTrials || trainClocks.length !== trainingTrials) throw Error('Invalid trial counts');
-  const total = inferenceCalls + maxTasks;
+  const { total } = sandboxLimits(roster.length);
   let round = 0;
   let completed = 0;
   const progress = (stage: BenchmarkProgress['stage']) =>

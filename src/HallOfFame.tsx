@@ -202,7 +202,7 @@ function Standings({
   const tied = leaders.filter(([, s]) => s.points === high);
   const best = tied.map(([id]) => byId.get(id)).join(' / ');
   const max = Math.max(...leaders.map(([, s]) => s.first));
-  const noMisses = leaders.filter(([, s]) => s.hits === s.n);
+  const noMisses = leaders.filter(([, s]) => s.n === pool.length && s.hits === s.n);
   const insights = [
     selected.en === 'Basics' ? t('Arithmetic, Cups and Balances.', '心算、换杯、转账。') : null,
     noMisses.length === 1

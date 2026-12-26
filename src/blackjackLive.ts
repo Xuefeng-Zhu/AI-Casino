@@ -1,9 +1,9 @@
 import { podium, recordLiveMatch } from './liveStats';
 import type { Ticket } from './parlor';
-import { blackjackRoster, type Round } from './blackjackSeats';
+import { blackjackRoster, rivals, type Round } from './blackjackSeats';
 import type { HedraModel } from './hedraRoster';
 import { useEffect, useRef, useState } from 'react';
-import { done, visible, newDeal, otherSeat, type Deal, type Move } from './blackjack';
+import { done, visible, dealTable, resolve, type Deal, type Move } from './blackjack';
 import { hedraError, requestMove, tableModels } from './hedraGames';
 import type { Race } from './raceRules';
 
@@ -39,13 +39,11 @@ export function raceRoster(race: HedraRace) {
 export function hedraRace(models: readonly HedraModel[] = tableModels): HedraRace {
   const ids = models.map((m) => m.id);
   const roster = blackjackRoster(ids);
-  // Spectator hands must give every model a decision. Deal three disjoint lanes
-  // and redraw naturals, as required by finishRace's scoring contract.
+  if (roster.length < 3) throw Error('Not enough race seats');
+  // Require at least one decision per model in spectator mode.
   for (let n = 0; n < 100; n++) {
-    const a = newDeal();
-    const b = otherSeat(a);
-    const c = otherSeat({ ...a, lane: [...a.lane, ...b.lane] });
-    const hands = [a, b, c];
+    const hands = dealTable(roster.length);
+    const [a] = hands;
     if (hands.some((d) => done(d, []))) continue;
     return {
       id: 'hedra-' + a.id,
@@ -57,15 +55,35 @@ export function hedraRace(models: readonly HedraModel[] = tableModels): HedraRac
   throw Error('Cannot deal');
 }
 
+// The local gateway limits concurrent decisions. Keep successful moves in
+// the pending hand, wait for in-flight siblings, and stop on a failed batch.
+async function playSeats(
+  seats: ReturnType<typeof rivals>,
+  roster: readonly HedraModel[],
+  canDouble: boolean,
+  signal: AbortSignal,
+  ask: typeof requestMove,
+) {
+  for (let start = 0; start < seats.length; start += 3) {
+    const results = await Promise.allSettled(
+      seats
+        .slice(start, start + 3)
+        .map(({ deal, index, moves }) => playHedraSeat(deal, index, moves, canDouble, signal, ask, roster[index].id)),
+    );
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+  }
+}
 export async function runHedraRace(race: HedraRace, signal: AbortSignal, ask = requestMove) {
-  const roster = raceRoster(race);
-  // A failed lane must not cause a second paid attempt in another lane on retry.
-  const results = await Promise.allSettled(
-    race.seats.map(({ lane, moves }, seat) =>
-      playHedraSeat({ id: race.id, dealer: race.dealer, lane }, seat, moves, true, signal, ask, roster[seat].id),
-    ),
-  );
-  for (const result of results) if (result.status === 'rejected') throw result.reason;
+  const seats = race.seats.map(({ lane, moves }, index) => ({
+    deal: { id: race.id, dealer: race.dealer, lane },
+    moves,
+    index,
+  }));
+  await playSeats(seats, raceRoster(race), true, signal, ask);
+}
+export async function playHedraTable(round: Round, signal: AbortSignal, ask = requestMove) {
+  if (!round.hedra) throw Error('Missing live rivals');
+  await playSeats(rivals(round), blackjackRoster(round.hedra.ids), round.canDouble, signal, ask);
 }
 
 // Only a deliberate deal or lock click starts a paid hand. Never call from an effect.
@@ -97,7 +115,24 @@ export function useBjRequest(zh: boolean) {
 
 // Score only at settlement. A natural can end the duel without a single model decision.
 export function recordDuel(round: Round, receipt: Ticket) {
-  if (!round.hedra?.moves.length || receipt.hand.mode !== 'blackjack' || receipt.id !== round.deal.id) return;
+  if (!round.hedra || receipt.hand.mode !== 'blackjack' || receipt.id !== round.deal.id) return;
+  // A natural is a valid table result, but provides no decision sample.
+  const acted = rivals(round).filter((b) => b.moves.length);
+  if (!acted.length) return;
+  if (round.hedra.extra?.length) {
+    const roster = blackjackRoster(round.hedra.ids);
+    const player = resolve(round.deal, round.moves).net;
+    recordLiveMatch({
+      id: receipt.id,
+      game: 'blackjack',
+      mode: 'play',
+      results: acted.map(({ index, deal, moves }) => {
+        const delta = resolve(deal, moves).net - player;
+        return { model: roster[index].id, outcome: delta > 0 ? 'win' : delta < 0 ? 'loss' : 'tie' };
+      }),
+    });
+    return;
+  }
   const { winner } = receipt.hand;
   recordLiveMatch({
     id: receipt.id,

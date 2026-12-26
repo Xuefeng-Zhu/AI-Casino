@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { apply, createClub, clubBot, viewForActor, profit } from '../src/clubGame';
-import { clubEntrants, clubModelSeat, hedraClubMatch, nextMatch } from '../src/clubRun';
+import { clubEntrants, clubModelSeat, hedraClubMatch, nextMatch, restore } from '../src/clubRun';
 import { hedraHeistModels, hedraModels } from '../src/hedraRoster';
 import { clubPrompt } from '../operator/hedraClub';
 
@@ -54,7 +54,7 @@ for (const kind of ['dice', 'flower'] as const)
           expect(g.paid).toHaveLength(watch ? 3 : 4);
           while (!g.winners.length) {
             if (g.pause) {
-              expect(() => clubModelSeat(g, profiles)).toThrow();
+              expect(() => clubModelSeat(g, profiles, watch)).toThrow();
               g = apply(g, 'roll');
               continue;
             }
@@ -62,12 +62,12 @@ for (const kind of ['dice', 'flower'] as const)
             const sanitized = clubPrompt(kind, JSON.parse(JSON.stringify({ ...view, limit: g.limit })));
             expect(sanitized.moves).toEqual(view.moves);
             expect(sanitized.data.cards).toEqual(view.cards);
-            if (!watch && g.actor === 0) expect(() => clubModelSeat(g, profiles)).toThrow();
-            else expect(clubModelSeat(g, profiles)).toBe(watch ? 2 - g.actor : [-1, 1, 2, 0][g.actor]);
+            if (!watch && g.actor === 0) expect(() => clubModelSeat(g, profiles, watch)).toThrow();
+            else expect(clubModelSeat(g, profiles, watch)).toBe(watch ? 2 - g.actor : [-1, 1, 2, 0][g.actor]);
             g = apply(g, clubBot(g, random, 1));
           }
           expect(profit(g).reduce((a, b) => a + b)).toBe(0);
-          expect(() => clubModelSeat(g, profiles)).toThrow();
+          expect(() => clubModelSeat(g, profiles, watch)).toThrow();
         }
       }
     });
@@ -82,7 +82,7 @@ for (const kind of ['dice', 'flower'] as const)
         const saved = JSON.parse(JSON.stringify(run));
         const lineup = clubEntrants(saved);
         expect(lineup.map((e) => e.id)).toEqual(ids);
-        expect(lineup[clubModelSeat(saved.game, profiles)].id).toBe(ids[watch ? 2 - saved.game.actor : 1]);
+        expect(lineup[clubModelSeat(saved.game, profiles, watch)].id).toBe(ids[watch ? 2 - saved.game.actor : 1]);
         expect(clubEntrants({ ...saved, entrants: undefined })).toEqual(hedraHeistModels);
         expect(nextMatch(kind, saved).entrants).toBeUndefined();
         expect(() => hedraClubMatch(base, watch, kind, 100, profiles, 10, 321, Array(3).fill(selected[0]))).toThrow();
@@ -96,3 +96,59 @@ for (const kind of ['dice', 'flower'] as const)
       expect(() => hedraClubMatch(run, false, kind, 10, [0, 3, 2, 1], 10)).toThrow();
     });
   });
+
+for (const kind of ['dice', 'flower'] as const) {
+  it.each([3, 4, 5, 6])(
+    kind + ' restores %i live models and maps each view to its selected ID in both modes',
+    (count) => {
+      const models = hedraModels.slice(-count);
+      for (const watch of [true, false]) {
+        const profiles = models.map((_, i) => count - (watch ? 1 : 0) - i);
+        if (!watch) profiles.unshift(0);
+        const base = { ...nextMatch(kind), pick: watch ? count - 1 : undefined };
+        const run = hedraClubMatch(base, watch, kind, 100, profiles, 10, 344, models);
+        let g = run.game!;
+        expect(g.paid.length).toBe(count + (watch ? 0 : 1));
+        for (let i = 0; i < g.paid.length; i++) {
+          const view = { ...g, actor: i };
+          if (i === 0 && !watch) expect(() => clubModelSeat(view, profiles, watch)).toThrow();
+          else
+            expect(clubEntrants(run)[clubModelSeat(view, profiles, watch)].id).toBe(
+              models[profiles[i] - (watch ? 0 : 1)].id,
+            );
+        }
+        try {
+          vi.stubGlobal('sessionStorage', { getItem: () => JSON.stringify(run) });
+          expect(restore(kind, 'test', watch)).toEqual(run);
+          vi.stubGlobal('sessionStorage', { getItem: () => JSON.stringify({ ...run, entrants: models.slice(1) }) });
+          expect(restore(kind, 'test', watch).game).toBeUndefined();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+        while (!g.winners.length) {
+          if (g.pause) {
+            g = apply(g, 'roll');
+            continue;
+          }
+          const view = viewForActor(g);
+          expect(clubPrompt(kind, view).moves).toEqual(view.moves);
+          g = apply(g, kind === 'dice' ? (g.bid ? 'challenge' : view.moves[0]) : 'call');
+        }
+        expect(profit(g).reduce((a, b) => a + b)).toBe(0);
+      }
+    },
+  );
+}
+it('handles the highest legal bid and duel target on a seven-seat table', () => {
+  let dice = createClub('dice', 7, 91);
+  for (let n = 7; n <= 35; n++) for (let face = 1; face <= 6; face++) dice = apply(dice, 'bid:' + n + ':' + face);
+  const v = viewForActor(dice);
+  expect(v.history).toHaveLength(174);
+  expect(clubPrompt('dice', v).moves).toEqual(['challenge']);
+  expect(() => clubPrompt('dice', { ...v, bid: 'bid:36:1' })).toThrow();
+  let flower = createClub('flower', 7, 19);
+  for (let i = 0; i < 7; i++) flower = apply(flower, 'call');
+  expect(clubPrompt('flower', viewForActor(flower)).moves).toContain('duel:6');
+  flower = apply(flower, 'duel:6');
+  expect(clubPrompt('flower', viewForActor(flower)).data.history.at(-1)?.move).toBe('duel:6');
+});

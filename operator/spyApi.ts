@@ -1,4 +1,4 @@
-import { resolveEntrants, type HedraModel } from '../src/hedraRoster';
+import { resolveLineup, type HedraModel } from '../src/hedraRoster';
 import { createHeistTable } from './heistTable';
 import type { Connect } from 'vite';
 import { createUndercoverTable } from './undercoverTable';
@@ -32,7 +32,7 @@ function liveTables(gateway: Gateway, telemetry?: ServerMonitor, entrants?: Hedr
   return {
     monitor,
     undercover: () => (go ??= spy()),
-    heist: () => (heist ??= createHeistTable(create(true), Date.now, monitor?.batch)),
+    heist: () => (heist ??= createHeistTable(create(true), Date.now, monitor?.batch, entrants?.length)),
     windowStart: Date.now(),
     calls: 0,
     active: 0,
@@ -100,9 +100,9 @@ export function casinoApi(
       if (header !== undefined) {
         if (typeof header !== 'string') return send(400, { error: 'invalid' });
         const ids = header.split(',');
-        const size = table === 'heist' ? 3 : cmd?.kind === 'start' ? (cmd.quick ? 3 : 4) : ids.length;
-        const roster = resolveEntrants(ids, size);
-        if (!roster || ![3, 4].includes(size)) return send(400, { error: 'invalid' });
+        const roster = resolveLineup(ids);
+        if (!roster || (table === 'undercover' && cmd?.kind === 'start' && !!cmd.quick !== (ids.length === 3)))
+          return send(400, { error: 'invalid' });
         const key = table + '/' + header;
         const now = Date.now();
         for (const [k, r] of selectedRooms) if (now - r.last > 3600000) selectedRooms.delete(k);

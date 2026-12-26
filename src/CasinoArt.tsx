@@ -110,7 +110,7 @@ export const spyIcon = sprite([
   '...KKKKKKKKKKKKKKKKKK...',
 ]);
 
-export const colors = ['#ff7068', '#62e4dd', '#ffcd54', '#c4a2ff', '#95db78', '#ff9ec8'];
+export const colors = ['#ff7068', '#62e4dd', '#ffcd54', '#c4a2ff', '#95db78', '#ff9ec8', '#8dbbff'];
 export function Portrait({ seat }: { seat: number }) {
   return (
     <svg className="ac-face" viewBox="0 0 24 22" shapeRendering="crispEdges" aria-hidden="true">

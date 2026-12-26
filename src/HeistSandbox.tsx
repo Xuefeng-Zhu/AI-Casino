@@ -5,12 +5,12 @@ import { KeyRound, Pause, Play, RotateCcw, StepForward, Terminal } from 'lucide-
 import { colors } from './arcadeKit';
 import { VaultActor } from './VaultActors';
 import type { Identity } from './identity';
-import { hedraHeistModels } from './hedraRoster';
+import { hedraHeistModels, validSize } from './hedraRoster';
 import type { Run } from './heist';
 import { replay } from './heistRace';
 import {
   sanitizePractice,
-  inferenceCalls,
+  sandboxLimits,
   trainingTrials,
   testTrials,
   type BenchmarkResult,
@@ -18,7 +18,6 @@ import {
   type StrategyIssue,
   type StrategyRound,
   repairRounds,
-  maxTasks,
 } from './heistBenchmark';
 import './heistSandbox.css';
 
@@ -66,7 +65,7 @@ type Result =
   | { status: 'failed'; issue: keyof typeof messages }
   | { status: 'ready'; result: BenchmarkResult };
 type Request =
-  | { kind: 'start'; modelIds?: string[]; key: string; level: number; alert: boolean; id: string }
+  | { kind: 'start'; modelIds?: string[]; limitCents: number; key: string; level: number; alert: boolean; id: string }
   | { kind: 'poll' | 'cancel'; id: string };
 
 function local() {
@@ -96,7 +95,7 @@ function post(cmd: Request) {
     if (data?.status === 'failed' && Object.hasOwn(messages, data.issue)) return data;
     if (
       data?.status === 'ready' &&
-      data.result?.rows.length === hedraHeistModels.length &&
+      validSize(data.result?.rows.length) &&
       data.result.direct.length === testTrials &&
       data.result.sandbox.length === testTrials
     )
@@ -607,6 +606,8 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
   const [state, show] = useState<Result>();
   const [disconnected, disconnect] = useState(false);
   const [stopping, stop] = useState(false);
+  const { maxTasks, inferenceCalls, cents } = sandboxLimits(modelIds?.length);
+  const price = '$' + (cents / 100).toFixed(2);
   const [accepted, approve] = useState(false);
   const [filled, fill] = useState(false);
   const key = useRef<HTMLInputElement>(null);
@@ -652,7 +653,9 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
     disconnect(false);
     const serial = ++requestNumber.current;
     const response = post(
-      kind === 'start' ? { kind, id, level, alert, modelIds, key: key.current!.value.trim() } : { kind, id },
+      kind === 'start'
+        ? { kind, id, level, alert, modelIds, limitCents: cents, key: key.current!.value.trim() }
+        : { kind, id },
     );
     if (key.current) key.current.value = '';
     response
@@ -745,8 +748,8 @@ export function HeistSandbox({ zh, mask, level, alert, vault, pick, choose, lock
                 <input type="checkbox" checked={accepted} onChange={(e) => approve(e.currentTarget.checked)} />
                 <small>
                   {zh
-                    ? `同意从我的 Hedra 余额付费。最多 ${inferenceCalls} 次推理、${maxTasks} 次 CPU 沙箱任务（每次最多 120 秒），预计不超过 $0.50，可能临时预扣。以账单为准，取消仍可能计费。`
-                    : `Charge my Hedra wallet for up to ${inferenceCalls} calls and ${maxTasks} CPU tasks (120 s each). Estimated up to $0.50 at current rates. Temporary holds and cancellation charges may apply.`}
+                    ? `同意从我的 Hedra 余额付费。最多 ${inferenceCalls} 次推理、${maxTasks} 次 CPU 沙箱任务（每次最多 120 秒），预计不超过 ${price}，可能临时预扣。以账单为准，取消仍可能计费。`
+                    : `Charge my Hedra wallet for up to ${inferenceCalls} calls and ${maxTasks} CPU tasks (120 s each). Estimated up to ${price} at current rates. Temporary holds and cancellation charges may apply.`}
                 </small>
               </label>
               <button className="ac-go" disabled={!accepted || !filled || pick < 0} onClick={() => ask('start')}>

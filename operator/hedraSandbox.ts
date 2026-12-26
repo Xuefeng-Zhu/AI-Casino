@@ -1,17 +1,19 @@
 // BYOK only. There is deliberately no connection to the operator key or ledger.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { inferenceCalls, maxTasks, type BenchmarkProgress } from '../src/heistBenchmark';
+import { sandboxLimits, type BenchmarkProgress } from '../src/heistBenchmark';
 import { benchmarkRoster, runBenchmark, type BenchmarkIO } from './heistBenchmark';
 import { vaultPlan, verifyCatalog } from './hedraCatalog';
 import { cpuRate, sandboxTask, sandboxSeconds, readSimulation } from './hedraCpu';
 
 const base = 'https://api.hedra.com/v3';
-const maxMicros = 500000;
 const boxHold = Math.ceil((cpuRate * 1_000_000) / 4); // include the full initial 15-minute wallet hold
 export type Stage = BenchmarkProgress['stage'] | 'prepare' | 'cleanup';
 export type Progress = Omit<BenchmarkProgress, 'stage'> & { stage: Stage };
-export const initial: Progress = { stage: 'prepare', completed: 0, total: inferenceCalls + maxTasks };
+export function preparing(count?: number): Progress {
+  return { stage: 'prepare', completed: 0, total: sandboxLimits(count).total };
+}
+export const initial = preparing();
 export type Issue =
   | 'offline'
   | 'key'
@@ -66,7 +68,9 @@ export async function executeBenchmark(
   const active = AbortSignal.any([signal, internal.signal]);
   const pending = new Set<Promise<unknown>>();
   let cleanupFailed = false;
-  let current = initial;
+  let current = preparing(roster.length);
+  const { maxTasks, inferenceCalls, cents } = sandboxLimits(roster.length);
+  const maxMicros = cents * 10_000;
   let remaining = maxMicros - maxTasks * boxHold,
     calls = 0,
     boxes = 0;
@@ -258,7 +262,7 @@ export async function executeBenchmark(
           }
           if (ended && ++afterExit >= 4) throw new Problem('sandbox');
         }
-        // Offset seats so the three concurrent jobs avoid polling in lockstep.
+        // Offset seats so concurrent jobs avoid polling in lockstep.
         await wait(3500 + seat * 500);
         if (ended) continue;
         job = await poll('/sandboxes/' + id);

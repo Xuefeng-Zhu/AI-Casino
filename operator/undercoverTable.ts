@@ -176,7 +176,7 @@ export function createUndercoverTable(
       if (games.size >= 120) return { error: 'busy' };
       const topic = await drawTopic();
       if ('error' in topic) return topic;
-      const seats = cmd.quick ? [1, 2, 3] : [1, 2, 3, 4];
+      const seats = Array.from({ length: cmd.quick ? 3 : lineup.length }, (_, i) => i + 1);
       const spy = shuffled([0, ...seats], random)[0];
       const t: Table = {
         id: randomUUID(),

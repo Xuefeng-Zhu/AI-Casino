@@ -1,4 +1,4 @@
-import { resolveEntrants } from './hedraRoster';
+import { resolveLineup, validSize } from './hedraRoster';
 import { podium, recordLiveMatch, type DerbyProfile } from './liveStats';
 import { legsFor, standings, toolType, type Question } from './derby';
 import { tableModels } from './hedraGames';
@@ -14,9 +14,10 @@ type Race = { id: string; ids: string[]; results: QuizAnswer[]; derbyProfile?: D
 // Valid older receipts have no marker. A mixed race, or a marker on just the
 // wrapper or just the replies, is not usable as evidence for either setting.
 export function replyProfile(results: QuizAnswer[]): DerbyProfile | undefined {
-  if (!Array.isArray(results) || results.length !== 12) return;
+  if (!Array.isArray(results) || !validSize(results.length / 4)) return;
   if (results.every((r) => r?.derbyProfile === 'reasoning')) return 'reasoning';
-  if (results.every((r) => r && r.derbyProfile === undefined && r.status === undefined)) return 'legacy';
+  if (results.length === 12 && results.every((r) => r && r.derbyProfile === undefined && r.status === undefined))
+    return 'legacy';
 }
 
 export function raceTasks(ids: string[], models = tableModels) {
@@ -26,7 +27,9 @@ export function raceTasks(ids: string[], models = tableModels) {
 }
 export function liveLegs(ids: string[], results: QuizAnswer[], models = tableModels): Question[] {
   if (
+    !Array.isArray(ids) ||
     ids.length !== 4 ||
+    new Set(models.map((m) => m.id)).size !== models.length ||
     new Set(ids).size !== 4 ||
     !replyProfile(results) ||
     results.length !== ids.length * models.length
@@ -123,7 +126,7 @@ export function saveDerby(id: string, ids: string[], results: QuizAnswer[], mode
 }
 
 // Older builds already stored finished live races per lineup in this tab.
-// Recover only complete games with four distinct questions and twelve matching receipts.
+// Recover only complete games with four distinct questions and one receipt per model and leg.
 export function restoreDerbyRecords() {
   let restored = 0;
   try {
@@ -132,7 +135,8 @@ export function restoreDerbyRecords() {
       if (!key?.startsWith(racePrefix)) continue;
       const profile = key.startsWith(reasoningPrefix) ? 'reasoning' : 'legacy';
       const prefix = profile === 'reasoning' ? reasoningPrefix : racePrefix;
-      const models = resolveEntrants(key.slice(prefix.length).split('/'), 3);
+      const ids = key.slice(prefix.length).split('/');
+      const models = resolveLineup(ids);
       if (!models) continue;
       for (const { id, questions } of completedRaces(key, models, profile)) {
         if (!/^derby-[\da-f-]{36}$/i.test(id)) continue;

@@ -1,7 +1,8 @@
 import { benchmarkRoster } from './heistBenchmark';
 import type { Connect } from 'vite';
 import { maps } from '../src/heist';
-import { executeBenchmark, initial, Problem, type Issue, type Progress } from './hedraSandbox';
+import { sandboxLimits } from '../src/heistBenchmark';
+import { executeBenchmark, preparing, Problem, type Issue, type Progress } from './hedraSandbox';
 import type { BenchmarkResult } from '../src/heistBenchmark';
 
 type Response =
@@ -52,6 +53,12 @@ export function sandboxApi(run = executeBenchmark, now = Date.now) {
       return send(400, fail('invalid'));
     if (cmd.modelIds !== undefined && (cmd.kind !== 'start' || !benchmarkRoster(cmd.modelIds)))
       return send(400, fail('invalid'));
+    if (
+      cmd.kind === 'start' &&
+      (cmd.modelIds?.length > 3 || cmd.limitCents !== undefined) &&
+      cmd.limitCents !== sandboxLimits(cmd.modelIds?.length).cents
+    )
+      return send(400, fail('invalid'));
     for (const [id, job] of jobs) {
       if (job.view.status !== 'running' && now() - job.at > 3600_000) jobs.delete(id);
     }
@@ -72,13 +79,13 @@ export function sandboxApi(run = executeBenchmark, now = Date.now) {
       typeof cmd.alert !== 'boolean' ||
       typeof cmd.key !== 'string' ||
       !/^[\x21-\x7e]{1,512}$/.test(cmd.key) ||
-      Object.keys(cmd).some((k) => !['id', 'level', 'alert', 'key', 'kind', 'modelIds'].includes(k))
+      Object.keys(cmd).some((k) => !['id', 'level', 'alert', 'key', 'kind', 'modelIds', 'limitCents'].includes(k))
     )
       return send(400, fail('invalid'));
     if (jobs.size >= 128 || [...jobs.values()].some((j) => j.view.status === 'running')) return send(429, fail('busy'));
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(540000)]);
-    const job: Job = { view: { status: 'running', ...initial }, abort, at: now() };
+    const job: Job = { view: { status: 'running', ...preparing(cmd.modelIds?.length) }, abort, at: now() };
     jobs.set(cmd.id, job);
     // Only progress and validated numeric results survive a job. No stored credentials,
     // raw exceptions, bodies, logs or generated source, including in Sentry.

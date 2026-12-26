@@ -1,6 +1,6 @@
-import { ModelPicker, useEntrants } from './ModelPicker';
+import { ModelPicker, useLineup } from './ModelPicker';
 import { hedraEnabled } from './hedraGames';
-import { playHedraSeat, useBjRequest, recordDuel } from './blackjackLive';
+import { playHedraTable, useBjRequest, recordDuel } from './blackjackLive';
 import { HallLink } from './HallLink';
 import { SeatHint } from './SeatHint';
 import { Modes } from './Modes';
@@ -19,9 +19,9 @@ import { beep, calm, celebrate } from './tableFx';
 
 import {
   beginRound,
-  newHedraDuel,
+  newHedraTable,
   blackjackRoster,
-  rivalMoves,
+  rivals,
   checkSeats,
   preferences,
   remember,
@@ -112,13 +112,9 @@ function load(): SavedRound | null {
     const saved = JSON.parse(sessionStorage.getItem(SAVE_KEY) ?? 'null');
     const valid =
       typeof saved?.deal?.id === 'string' &&
-      [saved.deal.lane, saved.deal.dealer].every(
-        (pile) =>
-          Array.isArray(pile) &&
-          pile.length === 11 &&
-          pile.every((card) => typeof card === 'string' && /^([2-9]|10|[JQKA])[SHDC]$/.test(card)),
-      ) &&
-      new Set([...saved.deal.lane, ...saved.deal.dealer]).size === 22 &&
+      // checkSeats validates all piles, including compact multi-seat lanes.
+      Array.isArray(saved.deal.lane) &&
+      Array.isArray(saved.deal.dealer) &&
       STAKES.includes(saved.stake) &&
       typeof saved.canDouble === 'boolean' &&
       Array.isArray(saved.moves) &&
@@ -206,20 +202,21 @@ export function Fan({
   );
 }
 
-/** Both seats play against the same dealer. The better net result wins. */
+/** All players face the same dealer. The highest net result wins. */
 export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => void }) {
   const { chips, history, settleDuel, refill } = usePurse();
   const [round, setRound] = useState(load);
   const [live, setLive] = useState(() => (round ? !!round.hedra : hedraEnabled));
-  const [entrants, setEntrants] = useEntrants('blackjack', 3);
+  const [entrants, setEntrants] = useLineup('blackjack', 3, undefined, 1);
   const pool = round?.hedra ? blackjackRoster(round.hedra.ids) : entrants;
   const roster = pool.map((m) => m.short);
   const request = useBjRequest(lang === 'zh');
   const pending = useRef<Round | null>(null);
   const [layout, setLayout] = useState(() => round?.layout ?? freshLayout());
+  const multi = live && (round ? !!round.hedra?.extra?.length : pool.length > 1);
   const mask = useIdentity(layout.id, roster, lang, {
-    single: true,
-    pick: round?.rival,
+    single: !multi,
+    pick: multi ? null : round?.rival,
     assignment: round?.assignment,
   });
   const [seatPrefs, setSeatPrefs] = useState<Seating>(() =>
@@ -233,23 +230,30 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
   const t = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
   const { same } = seatPrefs;
-  const rival = round?.rival ?? (!live ? -1 : mask.blind ? mask.order[0] : Math.max(0, seatPrefs.rival));
+  const rival = round?.rival ?? (live ? 0 : -1);
+  const order = multi ? mask.order : [rival];
+  const bots = useMemo(() => (round ? rivals(round) : []), [round]);
   const show = useMemo(() => {
     if (!round || !done(round.deal, round.moves)) return null;
-    const botMoves = rivalMoves(round);
     const mine = resolve(round.deal, round.moves);
-    const bot = resolve(round.other, botMoves);
-    const dealer = mine.dealer.length >= bot.dealer.length ? mine.dealer : bot.dealer;
-    // One beat per bot move, the hole card, each dealer draw, then the verdict.
-    return { botMoves, mine, bot, dealer, beats: botMoves.length + dealer.length };
-  }, [round]);
+    const results = bots.map(({ deal, moves }) => resolve(deal, moves));
+    const best = Math.max(...results.map((r) => r.net));
+    const leaders = results.flatMap((r, i) => (r.net === best ? [bots[i].index] : []));
+    // Replay one decision per rival per beat, then the dealer's full hand.
+    const dealer = results.reduce((a, r) => (r.dealer.length > a.length ? r.dealer : a), mine.dealer);
+    const turns = Math.max(...bots.map((b) => b.moves.length));
+    return { mine, results, best, leaders, dealer, turns, beats: turns + dealer.length };
+  }, [round, bots]);
 
   // Read the ticket from history, so a reload or a skipped reveal can never pay twice.
   const ticket = (round && history.find((entry) => entry.hand.key === round.deal.id)) || null;
   const paid = ticket !== null;
   const over = show !== null && paid && step >= show.beats;
   const playing = round !== null && show === null;
-  const rivalName = live ? (over ? roster[rival] : mask.name(rival)) : t('EV Bot', '策略 AI');
+  const nameFor = (index: number) => (live ? (over ? roster[index] : mask.name(index)) : t('EV Bot', '策略 AI'));
+  const rivalName = multi ? t(`${pool.length} opponents`, `${pool.length} 位对手`) : nameFor(rival);
+  const firstLeader = show?.leaders[0] ?? rival;
+  const creditedLeader = show?.leaders.find((i) => bots.some((b) => b.index === i && b.moves.length));
   const handNet = round && show ? show.mine.net * round.stake : 0;
   const balance = ticket && !over ? chips - ticket.delta : chips;
   const outcome: Tone = !ticket || ticket.hand.winner === null ? 'tie' : ticket.hand.winner === 0 ? 'win' : 'loss';
@@ -260,9 +264,8 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
   const duels = history.filter((entry) => entry.hand.mode === 'blackjack' && (over || entry !== ticket));
   const [wins, draws, losses] = [0, null, 1].map((side) => duels.filter((entry) => entry.hand.winner === side).length);
 
-  const beat = show ? step - show.botMoves.length : 0; // above zero once the dealer plays
+  const beat = show ? step - show.turns : 0; // above zero once the dealer plays
   const myCards = round ? visible(round.deal, round.moves) : BACKS;
-  const botCards = round ? visible(round.other, show?.botMoves.slice(0, step) ?? []) : BACKS;
   const dealerCards = !round ? BACKS : show && beat > 0 ? show.dealer.slice(0, beat + 1) : [round.deal.dealer[0], null];
 
   const focusAction = () => requestAnimationFrame(() => action.current?.focus());
@@ -301,16 +304,15 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     const hand =
       old &&
       old.rival === rival &&
-      old.hedra?.model === pool[rival].id &&
+      old.hedra?.ids?.join() === pool.map((m) => m.id).join() &&
       old.stake === stake &&
       old.same === same &&
       old.canDouble === canDouble
         ? old
-        : newHedraDuel(current, stake, chips, pool);
+        : newHedraTable(current.same, stake, chips, pool);
     pending.current = hand;
     void request.run(
-      (signal) =>
-        playHedraSeat(hand.other, rival, hand.hedra!.moves, hand.canDouble, signal, undefined, hand.hedra!.model),
+      (signal) => playHedraTable(hand, signal),
       () => deal(hand),
     );
   };
@@ -326,10 +328,10 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     if (show) setStep(show.beats);
   };
 
-  const opponentName = round?.hedra ? roster[round.rival] : 'EV Bot';
+  const opponentName = round?.hedra && show ? show.leaders.map((i) => roster[i]).join(' + ') : 'EV Bot';
   useEffect(() => {
     if (!round || !show || paid) return;
-    const receipt = settleDuel(round.deal.id, round.stake, show.mine.net, show.bot.net, opponentName, round.same);
+    const receipt = settleDuel(round.deal.id, round.stake, show.mine.net, show.best, opponentName, round.same);
     recordDuel(round, receipt);
   }, [round, show, paid, settleDuel, opponentName]);
 
@@ -338,7 +340,7 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     const still = calm();
     const timer = setTimeout(
       () => {
-        if (!still && step < show.beats - 1) beep(...(step < show.botMoves.length ? [480, 640] : [300, 420]));
+        if (!still && step < show.beats - 1) beep(...(step < show.turns ? [480, 640] : [300, 420]));
         setStep(still ? show.beats : step + 1);
       },
       still ? 300 : step === 0 ? 1100 : 800,
@@ -380,8 +382,11 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
   };
   const headline = {
     win: t('You win!', '你赢了！'),
-    loss: t(rivalName + ' wins', rivalName + ' 赢了'),
-    tie: t('Duel tied', '对决平手'),
+    loss:
+      multi && show && show.leaders.length > 1
+        ? t(`${show.leaders.length} rivals tied for first`, `${show.leaders.length} 位对手并列第一`)
+        : t(nameFor(firstLeader) + ' wins', nameFor(firstLeader) + ' 赢了'),
+    tie: multi ? t('Tied for first', '并列第一') : t('Duel tied', '对决平手'),
   }[outcome];
 
   const banner = (): [string, string?] => {
@@ -390,16 +395,27 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     if (!round)
       return [
         same ? t('Same cards', '同牌对照') : t('Separate hands', '各自发牌'),
-        live ? t('Hedra · Uses prepaid credit', 'Hedra · 消耗预付额度') : t('Local EV Bot', '本地策略 AI'),
+        live
+          ? t(`${pool.length} AI · Paid per move`, `${pool.length} 位 AI · 每次决策计费`)
+          : t('Local EV Bot', '本地策略 AI'),
       ];
     if (!show) return [t('Your move', '轮到你了'), t("Bot's choice is hidden", 'AI 的选择暂不公开')];
     if (over) {
+      if (multi)
+        return [
+          headline,
+          t('You ', '你 ') +
+            signed(ticket!.delta) +
+            ' · ' +
+            t('Best AI ', 'AI 最高 ') +
+            signed(show.best * round.stake),
+        ];
       if (!round.same)
         return [
           headline,
-          t('You ', '你 ') + signed(ticket!.delta) + ' · ' + rivalName + ' ' + signed(show.bot.net * round.stake),
+          t('You ', '你 ') + signed(ticket!.delta) + ' · ' + rivalName + ' ' + signed(show.best * round.stake),
         ];
-      const same = round.moves.every((move, i) => move === show.botMoves[i]);
+      const same = round.moves.join() === bots[0].moves.join();
       const play = !round.moves.length
         ? t('Natural', '起手 21 点')
         : same
@@ -413,7 +429,8 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
       return [t(`Dealer: ${score(show.dealer.slice(0, beat + 1))}`, `庄家：${score(show.dealer.slice(0, beat + 1))}`)];
     }
     if (step > 0) {
-      const move = moveNames[show.botMoves[step - 1]];
+      if (multi) return [t('Revealing moves', '揭晓行动'), step + ' / ' + show.turns];
+      const move = moveNames[bots[0].moves[step - 1]];
       return [rivalName + ' · ' + move[lang]];
     }
     if (round.moves.length > 0) return [t("Locked. Bot's turn.", '已锁定，轮到 AI。')];
@@ -424,27 +441,37 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
   const [headlineText, detail] = banner();
 
   const seats = [
-    { name: t('You', '你'), cards: myCards, net: handNet },
-    { name: rivalName, cards: botCards, net: show && ticket ? show.bot.net * ticket.stake : 0 },
+    { name: t('You', '你'), cards: myCards, net: handNet, moves: round?.moves ?? [] },
+    ...order.map((index) => {
+      const j = bots.findIndex((b) => b.index === index);
+      const bot = bots[j];
+      return {
+        name: nameFor(index),
+        cards: bot ? visible(bot.deal, bot.moves.slice(0, step)) : BACKS,
+        net: show && ticket ? show.results[j].net * ticket.stake : 0,
+        moves: bot?.moves ?? [],
+      };
+    }),
   ];
-  const seat = (side: 0 | 1) => {
-    const { name, cards, net } = seats[side];
-    const state = over ? (ticket!.hand.winner === side ? ' victor' : '') : playing && side === 0 ? ' turn' : '';
+  const seat = (side: number) => {
+    const { name, cards, net, moves: botMoves } = seats[side];
+    const winner = over && (multi ? net === Math.max(...seats.map((s) => s.net)) : ticket!.hand.winner === side);
+    const state = winner ? ' victor' : playing && side === 0 ? ' turn' : '';
     return (
-      <section className={`bj-hand${state}`} aria-label={name} tabIndex={side === 1 ? 0 : undefined}>
-        {side === 1 && (
+      <section key={side} className={`bj-hand${state}`} aria-label={name} tabIndex={side > 0 ? 0 : undefined}>
+        {side > 0 && (
           <SeatHint
             lang={lang}
             name={name}
             action={
-              show?.botMoves
+              botMoves
                 .slice(0, step)
                 .map((m) => moveNames[m][lang])
-                .join(' › ') || (round ? score(botCards as Card[]) : t('Waiting for deal', '等待发牌'))
+                .join(' › ') || (round ? score(cards as Card[]) : t('Waiting for deal', '等待发牌'))
             }
             note={
               over && show
-                ? t('Final total: ', '最终点数 ') + score(show.bot.cards) + t(' · Net ', ' · 净收益 ') + signed(net)
+                ? t('Final total: ', '最终点数 ') + score(cards as Card[]) + t(' · Net ', ' · 净收益 ') + signed(net)
                 : round
                   ? t('Dealer shows ', '庄家明牌 ') +
                     round.deal.dealer[0].slice(0, -1) +
@@ -469,7 +496,12 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
           {name}
           {round && <strong>{score(cards as Card[])}</strong>}
         </p>
-        {playing && side === 1 && (
+        {multi && side > 0 && show && !over && step > 0 && (
+          <span className="bj-last">
+            {botMoves.length ? moveNames[botMoves[Math.min(step, botMoves.length) - 1]][lang] : t('Natural', '黑杰克')}
+          </span>
+        )}
+        {playing && side > 0 && (
           <span className="bj-secret" aria-hidden="true">
             ?
           </span>
@@ -534,6 +566,7 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
             )}
             {live && (
               <ModelPicker
+                min={1}
                 game="blackjack"
                 mode="play"
                 zh={lang === 'zh'}
@@ -544,19 +577,6 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
                   setLayout(freshLayout());
                 }}
               />
-            )}
-            {!mask.blind && live && (
-              <select
-                aria-label={t('Rival', '对手')}
-                value={rival}
-                onChange={(e) => changeSeat({ rival: Number(e.target.value) })}
-              >
-                {mask.order.map((i) => (
-                  <option key={i} value={i}>
-                    {pool[i].short}
-                  </option>
-                ))}
-              </select>
             )}
             <button type="button" aria-pressed={same} onClick={() => changeSeat({ same: !same })}>
               {same ? t('Same cards', '同牌对照') : t('Separate hands', '各自发牌')} ⇄
@@ -587,27 +607,37 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
         {detail && <small>{detail}</small>}
       </p>
 
-      <div className="bj-duel">
-        {seat(layout.first)}
+      {multi ? (
         <div
-          className={`bj-vs${over ? ' scored' : ''}`}
-          role="img"
-          aria-label={t(
-            `Duels against the bot: ${wins} won, ${draws} tied, ${losses} lost`,
-            `与 AI 的对决：${wins} 胜 ${draws} 平 ${losses} 负`,
-          )}
+          className="bj-duel bj-group"
+          data-count={pool.length}
+          style={{ '--count': pool.length + 1 } as CSSProperties}
         >
-          <strong>VS</strong>
-          <small>{t(`${wins}W ${draws}D ${losses}L`, `${wins}胜 ${draws}平 ${losses}负`)}</small>
+          {seats.map((_, i) => seat(i))}
         </div>
-        {seat(layout.first === 0 ? 1 : 0)}
-      </div>
+      ) : (
+        <div className="bj-duel">
+          {seat(layout.first)}
+          <div
+            className={`bj-vs${over ? ' scored' : ''}`}
+            role="img"
+            aria-label={t(
+              `Duels against the bot: ${wins} won, ${draws} tied, ${losses} lost`,
+              `与 AI 的对决：${wins} 胜 ${draws} 平 ${losses} 负`,
+            )}
+          >
+            <strong>VS</strong>
+            <small>{t(`${wins}W ${draws}D ${losses}L`, `${wins}胜 ${draws}平 ${losses}负`)}</small>
+          </div>
+          {seat(layout.first === 0 ? 1 : 0)}
+        </div>
+      )}
 
       <div className="bj-rail">
         {(!round || over) && (
           <>
-            {over && round?.hedra && show.botMoves.length > 0 && (
-              <HallLink zh={lang === 'zh'} model={round.hedra.model} />
+            {over && round?.hedra && show.turns > 0 && (
+              <HallLink zh={lang === 'zh'} model={creditedLeader === undefined ? undefined : pool[creditedLeader].id} />
             )}
             {over && (
               <button
@@ -728,16 +758,16 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
           <strong>{t('The duel', '对决')}</strong>
           <br />
           {t(
-            'In Separate hands, each seat draws different cards from one deck. In Same cards, both seats get the same opening cards and draws. You face the same dealer. The higher net return wins the duel.',
-            '默认各自发牌，双方从同一副牌拿不同的牌。同牌对照时双方起手和补牌顺序完全相同。两种玩法都共用庄家，比谁的净收益更高。',
+            'In Separate hands, each seat draws different cards from one deck. In Same cards, all seats get identical cards and draws. Everyone faces the same dealer. The highest net return wins the table.',
+            '默认各自发牌，各座从同一副牌拿不同的牌。同牌对照时所有人起手和补牌顺序完全相同。两种玩法都共用庄家，净收益最高者获胜。',
           )}
         </p>
         <p>
           <strong>{t('Your chips', '你的筹码')}</strong>
           <br />
           {t(
-            'Blackjack pays 3:2. Your hand settles against the dealer. You can win the duel and still lose chips. Blind play assigns a random rival and reveals its name at the end.',
-            '牌局按你对庄家的结果结算，所以赢了对决也可能输筹码。黑杰克赔率 3:2。盲选会随机分配一位对手，结算时揭晓模型。',
+            'Blackjack pays 3:2. Your hand settles against the dealer. You can win the duel and still lose chips. The Hall compares each model that took an action with you. Blind play shuffles seats and reveals identities at the end.',
+            '牌局按你对庄家的结果结算，所以赢了对决也可能输筹码。黑杰克赔率 3:2。名人堂仅比较有决策的模型和你的净收益。盲选随机分配座位，结算时揭晓模型。',
           )}
         </p>
         <p>
@@ -783,42 +813,34 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
           <table className="bj-table">
             <thead>
               <tr>
-                <td />
-                {seats.map(({ name }) => (
-                  <th key={name} scope="col">
-                    {name}
-                  </th>
-                ))}
+                <th>{t('Seat', '座位')}</th>
+                <th>{t('Moves', '动作')}</th>
+                <th>{t('Total', '点数')}</th>
+                <th>{t('Net', '净收益')}</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <th scope="row">{t('Moves', '动作')}</th>
-                {[round!.moves, show.botMoves].map((moves, i) => (
-                  <td key={i}>{moves.map((move) => moveNames[move][lang]).join(' › ') || '–'}</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">{t('Final hand', '最终点数')}</th>
-                {[show.mine, show.bot].map(({ cards }, i) => (
-                  <td key={i}>{score(cards)}</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">{t(`Against dealer (${score(show.dealer)})`, `对庄家（${score(show.dealer)}）`)}</th>
-                {seats.map(({ name, net }) => (
-                  <td key={name} className={toneOf(net)}>
-                    {signed(net)}
-                  </td>
-                ))}
-              </tr>
+              {seats.map(({ name, moves, net, cards }) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  <td>{moves.map((move) => moveNames[move][lang]).join(' › ') || '–'}</td>
+                  <td>{score(cards as Card[])}</td>
+                  <td className={toneOf(net)}>{signed(net)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
+          <p>
+            {t('Dealer', '庄家')} · {score(show.dealer)}
+          </p>
           {round?.hedra && (
             <p>
-              Hedra · {pool[round.rival].name} ·{' '}
-              {show.botMoves.length
-                ? t(show.botMoves.length + ' decisions', show.botMoves.length + ' 次决策')
+              Hedra · {order.map((i) => pool[i].name).join(' / ')} ·{' '}
+              {show.turns
+                ? t(
+                    bots.reduce((n, b) => n + b.moves.length, 0) + ' decisions',
+                    bots.reduce((n, b) => n + b.moves.length, 0) + ' 次决策',
+                  )
                 : t('No decision needed. Excluded from the Hall of Fame.', '无需模型决策，本局不计入名人堂。')}
             </p>
           )}

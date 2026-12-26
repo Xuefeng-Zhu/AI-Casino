@@ -30,10 +30,10 @@ function escape(clock: number) {
   return { route: clock === 4 ? [35, ...escapePlan.route] : escapePlan.route, cloak, freeze };
 }
 
-function fixture() {
+function fixture(models = hedraHeistModels) {
   const progress = vi.fn<(p: BenchmarkProgress) => void>();
   const ask = vi.fn<BenchmarkIO['ask']>(async (seat, kind, { data }) => {
-    const model = hedraHeistModels[seat - 1].id;
+    const model = models[seat - 1].id;
     if (kind !== 'direct')
       return {
         model,
@@ -523,4 +523,15 @@ it('rejects unsupported benchmark lineups before inference and refuses wrong-sea
   expect(io.ask).not.toHaveBeenCalled();
   await expect(runBenchmark({ ...options, modelIds: ids }, io)).rejects.toThrow('Unverified model');
   expect(io.simulate).not.toHaveBeenCalled();
+});
+
+it.each([4, 5, 6])('compares all %i sandbox strategies on identical test clocks', async (n) => {
+  const lineup = sandboxModels.slice(0, n),
+    io = fixture(lineup);
+  const modelIds = lineup.map((m) => m.id);
+  const result = await runBenchmark({ ...options, modelIds }, io);
+  expect(result.rows.map((r) => r.model)).toEqual(modelIds);
+  expect(result.total.trials).toBe(n * testTrials);
+  expect(io.progress.mock.calls[0][0].total).toBe(n * 12);
+  for (const log of [...result.direct, ...result.sandbox]) expect(log.lanes).toHaveLength(n);
 });

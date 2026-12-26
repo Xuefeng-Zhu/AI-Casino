@@ -111,6 +111,6 @@ export async function compete(
       return delay ? { issue: 'rate', failed, retryAt: Date.now() + 1000 * delay } : { issue: 'model', failed };
   }
 }
-export function blankLog(level: number, clock: number, alert = false): RaceLog {
-  return { level, clock, alert, lanes: hedraHeistModels.map(() => []) };
+export function blankLog(level: number, clock: number, alert = false, count = hedraHeistModels.length): RaceLog {
+  return { level, clock, alert, lanes: Array.from({ length: count }, () => []) };
 }

@@ -187,7 +187,7 @@ export function readStatement(
   if (target === seat || !s.alive.includes(target) || line.length < 3 || line.length > max) return null;
   if (lang === 'zh' ? !/[\u4e00-\u9fff]{2}/.test(line) : !/[a-z]{2}/i.test(line)) return null;
   if (
-    /[\p{Cc}\p{Cf}<>\[\]{}]|卧底|平民|密词|身份|真人|人类|玩家|座位|[0-9一二三四五六]号|\b(?:spy|citizen|human|player|seat|AI|GLM|DS|Kimi|Nemotron|DeepSeek)\b/iu.test(
+    /[\p{Cc}\p{Cf}<>\[\]{}]|卧底|平民|密词|身份|真人|人类|玩家|座位|[0-9一二三四五六七]号|\b(?:spy|citizen|human|player|seat|AI|GLM|DS|Kimi|Nemotron|DeepSeek)\b/iu.test(
       line,
     ) ||
     containsSecret(s, line)

@@ -1,7 +1,7 @@
 import type { Connect } from 'vite';
 import { guardIssue, HedraOutputLimit } from './hedraGuard';
 import { hedraProvider } from './hedraLive';
-import { hedraHeistModels as roster, hedraModels, type HedraModel } from '../src/hedraRoster';
+import { hedraHeistModels as roster, hedraModels, maxEntrants, type HedraModel } from '../src/hedraRoster';
 import { blackjackPrompt } from './hedraBlackjack';
 import { holdemPrompt } from './hedraHoldem';
 import { clubPrompt } from './hedraClub';
@@ -131,7 +131,9 @@ export function moveApi(
     hedraProvider(
       mode,
       undefined,
-      roster.map((m, i) => (i === seat ? selected : m)),
+      Array.from({ length: Math.max(roster.length, seat + 1) }, (_, i) =>
+        i === seat ? selected : (roster[i] ?? hedraModels[i]),
+      ),
     ),
 ): Connect.NextHandleFunction {
   let active = 0;
@@ -171,7 +173,8 @@ export function moveApi(
       id = body.id;
       if (
         !Number.isInteger(seat) ||
-        !roster[seat] ||
+        seat < 0 ||
+        seat >= maxEntrants ||
         typeof id !== 'string' ||
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) ||
         !games.includes(body.game) ||

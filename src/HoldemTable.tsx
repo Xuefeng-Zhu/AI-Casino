@@ -32,23 +32,23 @@ import {
   restoreHand,
 } from './holdemRun';
 import { hedraEnabled, hedraError, requestMove } from './hedraGames';
-import { ModelPicker, useEntrants } from './ModelPicker';
+import { ModelPicker, useLineup } from './ModelPicker';
 import './holdem.css';
 
-function resume(key: string, watch: boolean): HandRun {
+function resume(key: string, watch: boolean, modelCount: number): HandRun {
   try {
     const saved = restoreHand(JSON.parse(sessionStorage.getItem(key) ?? 'null'), watch);
     if (saved) return saved;
   } catch {}
   const run = fresh();
-  return watch && hedraEnabled ? { ...run, button: Math.floor(Math.random() * 3) } : run;
+  return watch && hedraEnabled ? { ...run, button: Math.floor(Math.random() * modelCount) } : run;
 }
 const sign = (n: number) => (n > 0 ? '+' + n : String(n));
 const pct = (x: number) => Math.round(x * 100) + '%';
 export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () => void; watch: boolean }) {
   const storage = 'ai-casino:holdem-v1-' + watch;
-  const [run, setRun] = useState(() => resume(storage, watch));
-  const [entrants, chooseEntrants] = useEntrants(watch ? 'pokerRace' : 'holdem', 3);
+  const [entrants, chooseEntrants] = useLineup(watch ? 'pokerRace' : 'holdem');
+  const [run, setRun] = useState(() => resume(storage, watch, entrants.length));
   const [size, resize] = useState(0);
   const { chips, settlePoker, history, refill } = usePurse();
   const help = useRef<HTMLDialogElement>(null),
@@ -83,8 +83,8 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
   const choosing = !run.game && !ticket;
   const between = (choosing && !!run.stacks) || !!run.receipt;
   const stacks = g ? openingStacks(g) : (run.stacks ?? names.map(() => buy));
-  const headsUp = stacks.filter((n) => n > 0).length === 2;
-  const multiple = headsUp ? 1 : 2;
+  const playerCount = stacks.filter((n) => n > 0).length;
+  const multiple = playerCount - 1;
   const available = !live || hedraEnabled;
   const enough = !watch && run.stacks ? stacks[0] > 0 && chips >= stacks[0] : chips >= 10;
   const cannotSettle = watch && done && !ticket && chips < (run.stake ?? 0);
@@ -368,7 +368,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
       <button className="bj-rules" aria-label={t('Rules', '规则')} onClick={() => help.current?.showModal()}>
         ? <span>{t('Rules', '规则')}</span>
       </button>
-      <section className="ht-room">
+      <section className={opponents.length > 3 ? 'ht-room ht-wide' : 'ht-room'} data-opponents={opponents.length}>
         <div className={watch ? 'ht-heading' : 'ht-heading local'}>
           {!locked && (
             <IdentityBar
@@ -382,7 +382,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
             <div className="ht-round">
               {t('Hand ' + handNo, '第 ' + handNo + ' 手')}{' '}
               <span>
-                · {stacks.filter((n) => n > 0).length}
+                · {playerCount}
                 {t(' players', ' 人')}
               </span>
             </div>
@@ -420,7 +420,12 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
               models={entrants}
               onChange={(next) => {
                 chooseEntrants(next);
-                setRun({ ...run, key: 'holdem-' + crypto.randomUUID(), pick: undefined });
+                setRun({
+                  ...run,
+                  key: 'holdem-' + crypto.randomUUID(),
+                  button: Math.floor(Math.random() * (next.length + (watch ? 0 : 1))),
+                  pick: undefined,
+                });
               }}
             />
           )}
@@ -439,7 +444,14 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
         </div>
         <div className="ht-rivals">{opponents.map(seat)}</div>
         <div className="ht-pot">
-          <span>{g ? streets[g.street] : 'TEXAS HOLD’EM'}</span>{' '}
+          <span>{g ? streets[g.street] : 'TEXAS HOLD’EM'}</span>
+          {!locked && live && (
+            <span>
+              {' '}
+              · {names.length}
+              {t(' players', ' 人')}
+            </span>
+          )}{' '}
           <b>
             {t('Pot', '底池')} {g?.pot ?? 0}
           </b>
@@ -472,9 +484,9 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
               <span>
                 {!picking
                   ? t('Your pick · ', '你押了 ') + name(run.pick!) + ' · ' + stake
-                  : headsUp
+                  : playerCount === 2
                     ? t('Heads-up · Even money', '单挑 · 独赢净赚一倍')
-                    : t('Sole winner pays 2 to 1', '押中独赢净赚两倍')}
+                    : t(`Sole winner pays ${multiple} to 1`, `押中独赢净赚 ${multiple} 倍`)}
               </span>
             )}
           </div>
@@ -609,13 +621,13 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
         <p>
           {watch
             ? t(
-                'Pick the player who earns the most this hand. Re-pick each hand. A sole win pays 2 to 1 with three players, or 1 to 1 with two. Backing a joint winner returns your stake. Only spectators see all hole cards.',
-                '每手重新押冠军，按本手净收益排名。三人局押中独赢净赚两倍，单挑净赚一倍，押中并列冠军退还下注。只有观众能看全场底牌。',
+                'Pick the player who earns the most this hand. Re-pick each hand. A sole win earns one stake per other player dealt in this hand. Six players pay 5 to 1, heads-up pays 1 to 1. Backing a joint winner returns your stake. Only spectators see all hole cards.',
+                '每手重新押冠军，按本手净收益排名。押中独赢，每多一位参加本手的对手就多赚一倍下注，六人局净赚五倍，单挑净赚一倍。押中并列冠军退还下注。只有观众能看全场底牌。',
               )
             : live
               ? t(
-                  'Each Hedra opponent sees its own cards and the public table. Raise to a total for this street. Your net chips settle when the hand ends.',
-                  'Hedra 对手各自只能看到自己的底牌和牌桌公开信息。滑杆设置本轮加注后的总额，每手结束按个人净输赢结算。',
+                  'Choose 3 to 6 Hedra opponents. Each sees its own cards and the public table. Raise to a total for this street. Your net chips settle when the hand ends.',
+                  '可选 3 至 6 位 Hedra 对手，每位只看自己的底牌和牌桌公开信息。滑杆设置本轮加注后的总额，每手结束按个人净输赢结算。',
                 )
               : t(
                   'Local bots estimate their chances against random hands. The slider sets your total bet for this street. Your balance reflects your net result each hand.',

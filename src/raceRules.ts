@@ -1,18 +1,21 @@
-import { done, resolve, value, type Card, type Deal, type Move } from './blackjack';
+import { done, resolve, value, validTableCards, type Card, type Deal, type Move } from './blackjack';
 
 export type RaceSeat = { name: string; lane: Card[]; moves: Move[] };
 export type Race = { id: string; dealer: Card[]; seats: RaceSeat[] };
 
-const CARD = /^([2-9]|10|[JQKA])[SHDC]$/;
 const MOVES = ['hit', 'stand', 'double'];
 const STAKES = [10, 20, 50];
 
 function checkRace({ dealer, seats }: Race) {
-  if (seats.length !== 3) throw new RangeError('A race needs exactly three seats.');
-  const hands = [dealer, ...seats.map((seat) => seat.lane)];
-  const cards = hands.flat();
-  if (hands.some((hand) => hand.length !== 11) || !cards.every((card) => CARD.test(card)) || new Set(cards).size !== 44)
-    throw new RangeError('A race needs 44 different cards, 11 per hand.');
+  if (
+    seats.length < 3 ||
+    seats.length > 6 ||
+    !validTableCards(
+      dealer,
+      seats.map((s) => s.lane),
+    )
+  )
+    throw new RangeError('A race needs 3 to 6 disjoint complete hands.');
 }
 
 function checkMoves(deal: Deal, moves: Move[]) {
@@ -45,10 +48,11 @@ export function finishRace(race: Race): {
 }
 
 /** Chips gained or lost on a prediction. Ties and all-bust races return the stake. */
-export function raceDelta(winners: number[], pick: number, stake: number): number {
-  if (![0, 1, 2].includes(pick)) throw new RangeError('Pick seat 0, 1 or 2.');
+export function raceDelta(winners: number[], pick: number, stake: number, count = 3): number {
+  if (!Number.isInteger(count) || count < 2 || count > 6 || !Number.isInteger(pick) || pick < 0 || pick >= count)
+    throw new RangeError('Invalid seat for this table.');
   if (!STAKES.includes(stake)) throw new RangeError('Stake 10, 20 or 50.');
   if (winners.length === 0) return 0;
   if (!winners.includes(pick)) return -stake;
-  return winners.length === 1 ? 2 * stake : 0;
+  return winners.length === 1 ? (count - 1) * stake : 0;
 }

@@ -3,9 +3,17 @@ import { createPurse } from '../src/parlor';
 import { hedraModels } from '../src/hedraRoster';
 import { it, expect, vi } from 'vitest';
 import { blackjackPrompt } from '../operator/hedraBlackjack';
-import { playHedraSeat, runHedraRace, hedraRace, raceRoster, recordDuel, recordRace } from '../src/blackjackLive';
-import { type Deal, type Move } from '../src/blackjack';
-import { newHedraDuel, checkSeats, rivalMoves, blackjackRoster } from '../src/blackjackSeats';
+import {
+  playHedraTable,
+  playHedraSeat,
+  runHedraRace,
+  hedraRace,
+  raceRoster,
+  recordDuel,
+  recordRace,
+} from '../src/blackjackLive';
+import { done, resolve, type Deal, type Move } from '../src/blackjack';
+import { newHedraTable, rivals, newHedraDuel, checkSeats, rivalMoves, blackjackRoster } from '../src/blackjackSeats';
 import { finishRace } from '../src/raceRules';
 import { openingOdds } from '../src/RaceNotes';
 import { tableModels, type PaidGame } from '../src/hedraGames';
@@ -172,4 +180,91 @@ it('saves the actual seat results independently of the human prediction and refu
       results: roster.map((m, i) => ({ model: m.id, outcome: outcomes[i] })),
     });
   }
+});
+
+it.each([1, 2, 3, 4, 5, 6])(
+  'keeps %i live rivals on both same and disjoint cards including all possible hit draws',
+  async (count) => {
+    const models = hedraModels.slice(-count);
+    for (const same of [true, false]) {
+      for (let k = 0; k < 10; k++) {
+        const hand = newHedraTable(same, 20, 100, models);
+        const bots = rivals(hand);
+        expect(bots).toHaveLength(count);
+        const deck = [...hand.deal.lane, ...hand.deal.dealer, ...bots.flatMap((b) => b.deal.lane)];
+        if (same) for (const { deal } of bots) expect(deal).toEqual(hand.deal);
+        else expect(new Set(deck).size).toBe(deck.length);
+        await playHedraTable(hand, signal, async (_, i, data, _signal, model) => {
+          expect(model).toBe(models[i].id);
+          expect(blackjackPrompt(data).moves).toContain('hit');
+          return { model: model!, move: 'hit', ms: 1 };
+        });
+        expect(checkSeats(structuredClone(hand))).toBe(true);
+        for (const bot of bots) expect(done(bot.deal, bot.moves)).toBe(true);
+        if (count > 1) {
+          const bad = structuredClone(hand);
+          bad.hedra!.extra!.pop();
+          expect(checkSeats(bad)).toBe(false);
+        }
+      }
+    }
+  },
+);
+it('compares each acting model with the human, excluding both naturals even when they win the table', async () => {
+  vi.mocked(recordLiveMatch).mockClear();
+  const models = hedraModels.slice(0, 6);
+  const round = newHedraTable(false, 20, 100, models);
+  round.deal.dealer = round.other.dealer = ['KS', '8D', '3H'];
+  round.deal.lane = ['10S', '7D', '5H'];
+  round.other.lane = ['AS', 'QH'];
+  round.hedra!.extra = [
+    ['10C', '4D', '9D'],
+    ['KH', '9S', '5S'],
+    ['AH', 'JS'],
+    ['5D', '6C', 'QD'],
+    ['8C', '6S', '10H'],
+  ].map((lane) => ({ lane, moves: [] }));
+  round.moves.push('stand');
+  await playHedraTable(round, signal, async (_, i) => ({
+    model: models[i].id,
+    move: 'stand',
+    ms: 1,
+  }));
+  expect(checkSeats(round)).toBe(true);
+  const net = resolve(round.deal, round.moves).net;
+  const returns = rivals(round).map((r) => resolve(r.deal, r.moves).net);
+  const bank = createPurse(() => ({ getItem: () => null, setItem: () => {} }));
+  const receipt = bank.settleDuel(round.deal.id, 20, net, Math.max(...returns));
+  recordDuel(round, receipt);
+  expect(vi.mocked(recordLiveMatch).mock.calls[0][0].results).toEqual(
+    [1, 2, 4, 5].map((i) => ({
+      model: models[i].id,
+      outcome: returns[i] === net ? 'tie' : returns[i] > net ? 'win' : 'loss',
+    })),
+  );
+});
+it('bounds concurrency and skips already paid seats when the fifth fails', async () => {
+  const models = hedraModels.slice(-6);
+  const hand = hedraRace(models);
+  const calls = Array(6).fill(0);
+  let active = 0,
+    peak = 0;
+  const ask = async (_: PaidGame, i: number) => {
+    calls[i]++;
+    peak = Math.max(++active, peak);
+    await Promise.resolve();
+    active--;
+    if (i === 4 && calls[i] === 1) throw Error('busy');
+    return { model: models[i].id, move: 'stand', ms: 1 };
+  };
+  await expect(runHedraRace(hand, signal, ask)).rejects.toThrow('busy');
+  await runHedraRace(hand, signal, ask);
+  expect(calls).toEqual([1, 1, 1, 1, 2, 1]);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(finishRace(hand).results).toHaveLength(6);
+  const bank = createPurse(() => ({ getItem: () => null, setItem: () => {} }));
+  expect(bank.settleRace('six', hand, 5, 10)?.hand.race?.seat).toBe(5);
+  const bad = structuredClone(hand);
+  bad.seats[5].lane[1] = hand.seats[3].lane[0];
+  expect(() => finishRace(bad)).toThrow(RangeError);
 });

@@ -23,9 +23,7 @@ function race(dealer: string, ...hands: Hand[]): Race {
 
 describe('finishRace', () => {
   it('returns the played cards, nets and totals against one dealer', () => {
-    expect(
-      finishRace(race('10D 8C', ['10S 9H', 'stand'], ['10H 7H', 'stand'], ['5S 6H KD', 'double'])),
-    ).toEqual({
+    expect(finishRace(race('10D 8C', ['10S 9H', 'stand'], ['10H 7H', 'stand'], ['5S 6H KD', 'double']))).toEqual({
       dealer: ['10D', '8C'],
       results: [
         { cards: ['10S', '9H'], net: 1, total: 19 },
@@ -40,7 +38,11 @@ describe('finishRace', () => {
     [
       'higher total breaks a net tie',
       '10D 8C',
-      [['10S 9H', 'stand'], ['10H QS', 'stand'], ['9S 7H', 'stand']],
+      [
+        ['10S 9H', 'stand'],
+        ['10H QS', 'stand'],
+        ['9S 7H', 'stand'],
+      ],
       [1, 1, -1],
       [19, 20, 16],
       [1],
@@ -48,7 +50,11 @@ describe('finishRace', () => {
     [
       'dealer bust still compares totals',
       '10D 6C KC',
-      [['10S 2H', 'stand'], ['10H 6H KD', 'hit'], ['9S 4H', 'stand']],
+      [
+        ['10S 2H', 'stand'],
+        ['10H 6H KD', 'hit'],
+        ['9S 4H', 'stand'],
+      ],
       [1, -1, 1],
       [12, 26, 13],
       [2],
@@ -56,7 +62,11 @@ describe('finishRace', () => {
     [
       'a bust total counts as zero in a net tie',
       '10D 8C',
-      [['10S 6H KD', 'hit'], ['10H 7H', 'stand'], ['5S 6D 2D', 'double']],
+      [
+        ['10S 6H KD', 'hit'],
+        ['10H 7H', 'stand'],
+        ['5S 6D 2D', 'double'],
+      ],
       [-1, -1, -2],
       [26, 17, 13],
       [1],
@@ -64,7 +74,11 @@ describe('finishRace', () => {
     [
       'a one-unit bust beats doubled losses on net',
       '10D 8C',
-      [['10S 6H KD', 'hit'], ['5S 6D 2D', 'double'], ['4S 7D 3D', 'double']],
+      [
+        ['10S 6H KD', 'hit'],
+        ['5S 6D 2D', 'double'],
+        ['4S 7D 3D', 'double'],
+      ],
       [-1, -2, -2],
       [26, 13, 14],
       [0],
@@ -72,7 +86,11 @@ describe('finishRace', () => {
     [
       'two seats share the win',
       '10D 8C',
-      [['10S 9H', 'stand'], ['JS 9S', 'stand'], ['10H 7H', 'stand']],
+      [
+        ['10S 9H', 'stand'],
+        ['JS 9S', 'stand'],
+        ['10H 7H', 'stand'],
+      ],
       [1, 1, -1],
       [19, 19, 17],
       [0, 1],
@@ -80,7 +98,11 @@ describe('finishRace', () => {
     [
       'three seats share the win',
       '10D 8C',
-      [['10S 9H', 'stand'], ['JS 9S', 'stand'], ['QS 9D', 'stand']],
+      [
+        ['10S 9H', 'stand'],
+        ['JS 9S', 'stand'],
+        ['QS 9D', 'stand'],
+      ],
       [1, 1, 1],
       [19, 19, 19],
       [0, 1, 2],
@@ -88,7 +110,11 @@ describe('finishRace', () => {
     [
       'different bust totals tie at zero',
       '10D 8C',
-      [['10S 6H KD', 'hit'], ['10H 2H QS', 'hit'], ['5S 6D 2D', 'double']],
+      [
+        ['10S 6H KD', 'hit'],
+        ['10H 2H QS', 'hit'],
+        ['5S 6D 2D', 'double'],
+      ],
       [-1, -1, -2],
       [26, 22, 13],
       [0, 1],
@@ -96,7 +122,11 @@ describe('finishRace', () => {
     [
       'nobody wins when all bust, even with different nets',
       '10D 8C',
-      [['10S 6H KD', 'hit'], ['9S 7H KH', 'double'], ['10H 2H QS', 'hit']],
+      [
+        ['10S 6H KD', 'hit'],
+        ['9S 7H KH', 'double'],
+        ['10H 2H QS', 'hit'],
+      ],
       [-1, -2, -1],
       [26, 26, 22],
       [],
@@ -152,4 +182,16 @@ describe('raceDelta', () => {
     for (const pick of [-1, 3, 0.5, NaN]) expect(() => raceDelta([0], pick, 10)).toThrow(RangeError);
     for (const stake of [0, -10, 15, 100, NaN]) expect(() => raceDelta([0], 0, stake)).toThrow(RangeError);
   });
+});
+
+it.each([2, 3, 4, 5, 6])('prices a solo winner in a %i-seat field', (count) => {
+  const pick = count - 1;
+  expect(raceDelta([pick], pick, 20, count)).toBe(pick * 20);
+  expect(raceDelta([0], pick, 20, count)).toBe(-20);
+  expect(raceDelta([pick, 0], pick, 20, count)).toBe(0);
+  expect(raceDelta([], pick, 20, count)).toBe(0);
+  expect(() => raceDelta([0], count, 20, count)).toThrow(RangeError);
+});
+it('rejects unsupported table sizes', () => {
+  for (const n of [1, 2.5, 7, NaN]) expect(() => raceDelta([], 0, 10, n)).toThrow(RangeError);
 });

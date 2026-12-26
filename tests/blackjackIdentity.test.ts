@@ -3,11 +3,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BlackjackTable } from '../src/BlackjackTable';
 import { RaceTable } from '../src/RaceTable';
-import { beginRound } from '../src/blackjackSeats';
+import { beginRound, newHedraTable, rivals } from '../src/blackjackSeats';
 import { hedraModels } from '../src/hedraRoster';
 import { assign, roles } from '../src/identityRules';
 import { hedraRace } from '../src/blackjackLive';
-import { newDeal } from '../src/blackjack';
+import { newDeal, done } from '../src/blackjack';
 import { finishRace, type Race } from '../src/raceRules';
 import { beatsInOrder } from '../src/raceSeats';
 
@@ -99,4 +99,19 @@ it('restores the original alias-to-model mapping for a settled live race after e
   const markup = renderToStaticMarkup(createElement(RaceTable, { lang: 'en', toggle: () => {} }));
   for (const i of savedMask.order)
     expect(markup).toContain(roles[savedMask.roles[i]].en + ' <b>→ ' + custom[i].short + '</b>');
+});
+
+it('restores six masked seats without exposing their names or shrinking the saved lineup', () => {
+  const models = hedraModels.slice(0, 6);
+  let round = newHedraTable(false, 20, 100, models);
+  while (done(round.deal, [])) round = newHedraTable(false, 20, 100, models);
+  for (const { deal, moves } of rivals(round)) if (!done(deal, [])) moves.push('stand');
+  const saved = { ...round, assignment: assign(6, true, false, () => 0.4) };
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => (k === 'ai-casino:blackjack' ? JSON.stringify(saved) : null),
+  });
+  const markup = renderToStaticMarkup(createElement(BlackjackTable, { lang: 'en', toggle: () => {} }));
+  expect(markup).toContain('Your move');
+  expect(markup.match(/class="bj-hand/g)).toHaveLength(7);
+  for (const m of models) expect(markup).not.toContain(m.short);
 });

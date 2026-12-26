@@ -1,6 +1,6 @@
 import type { Spy } from './undercover';
 import type { Text, Lang } from './lab';
-import { hedraSpyModels, resolveEntrants, type HedraGuardIssue } from './hedraRoster';
+import { hedraSpyModels, resolveLineup, type HedraGuardIssue } from './hedraRoster';
 
 export type LiveProvider = 'hedra';
 export type SpyAction =
@@ -38,8 +38,8 @@ export type SpyCommand =
 export const lineup = hedraSpyModels.map((m) => m.short);
 export function lineupFor(provider: LiveProvider, modelIds?: string[]) {
   if (modelIds !== undefined) {
-    if (provider !== 'hedra' || !Array.isArray(modelIds) || ![3, 4].includes(modelIds.length)) return [];
-    return resolveEntrants(modelIds, modelIds.length)?.map((m) => m.short) ?? [];
+    if (provider !== 'hedra') return [];
+    return resolveLineup(modelIds)?.map((m) => m.short) ?? [];
   }
   return provider === 'hedra' ? lineup : [];
 }

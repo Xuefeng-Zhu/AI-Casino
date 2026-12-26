@@ -5,8 +5,14 @@ export const trainClocks = [0, 2, 5] as const;
 export const trainingTrials = trainClocks.length;
 export const testTrials = 3;
 export const repairRounds = 3;
-export const maxTasks = hedraHeistModels.length * (repairRounds + 2); // practice per version, one frozen test
-export const inferenceCalls = hedraHeistModels.length * (testTrials + 1 + repairRounds);
+// BYOK only. Preserve the original 50-cent ceiling for the three-model run.
+// Larger fields need a fresh acknowledgement of their own displayed limit.
+export function sandboxLimits(count = hedraHeistModels.length) {
+  const maxTasks = count * (repairRounds + 2); // practice per version, one frozen test
+  const inferenceCalls = count * (testTrials + 1 + repairRounds);
+  return { maxTasks, inferenceCalls, total: maxTasks + inferenceCalls, cents: Math.ceil((50 * count) / 3) };
+}
+export const { maxTasks, inferenceCalls } = sandboxLimits();
 
 export type BenchmarkProgress = {
   stage: 'direct' | 'write' | 'train' | 'revise' | 'test';

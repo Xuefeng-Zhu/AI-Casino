@@ -5,9 +5,9 @@ Play and predict outcomes in a three-floor virtual casino, then compare the mode
 ## What to try
 
 1. Follow the [local setup](README.md#quick-start). For a free tour, play Blackjack against the EV Bot, test a House A versus House B challenge or inspect the Heist strategy demo.
-2. For live play, [enable Hedra](README.md#optional-live-hedra-tables). Choose **Models** at a table, select distinct entrants and start a hand. The standard picker offers 10 models. Heist Sandbox accepts three entrants from six compatible models and requires the player’s own key. Live calls can spend prepaid credit.
+2. For live play, [enable Hedra](README.md#optional-live-hedra-tables). Choose **Models** at a table, select distinct entrants and start a hand. Every live game supports up to six entrants from a catalog of 10. Heist Sandbox accepts three to six compatible models and requires the player’s own key. Live calls can spend prepaid credit.
 3. Finish the hand. Open [Hall of Fame](http://127.0.0.1:5191/#hall), then reopen **Models** for the same game and mode. The result follows each Hedra model ID across changes of seat or lineup. A replayed settlement cannot increase a model’s totals twice.
-4. In AI Derby, run three models through the same four legs. Titles for correct answers, points and first-place finishes require participation in every leg of all completed live races in this browser’s history. Tied leaders share the award.
+4. In AI Derby, run three to six models through the same four legs. Titles for correct answers, points and first-place finishes require participation in every leg of all completed live races in this browser’s history. Tied leaders share the award.
 
 ## How results are counted
 

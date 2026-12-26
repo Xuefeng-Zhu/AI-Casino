@@ -1,5 +1,5 @@
 import type { HedraModel } from './hedraRoster';
-import { ModelPicker, useEntrants } from './ModelPicker';
+import { ModelPicker, useLineup } from './ModelPicker';
 import { hedraEnabled } from './hedraGames';
 import { hedraRace, runHedraRace, useBjRequest, raceRoster, recordRace, type HedraRace } from './blackjackLive';
 import { HallLink } from './HallLink';
@@ -7,7 +7,7 @@ import { usePlayback } from './Playback';
 import { SeatHint } from './SeatHint';
 import { Modes } from './Modes';
 import { RaceNotes, openingOdds } from './RaceNotes';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Lang } from './lab';
 import { Fan } from './BlackjackTable';
 import { value, visible, type Card, type Move } from './blackjack';
@@ -66,8 +66,8 @@ export function RaceTable({ lang, toggle }: Props) {
           <strong>{zh ? 'Hedra 未启用' : 'Hedra is offline'}</strong>
           <small>
             {zh
-              ? '押冠军需要三位在线模型。可先和本地策略 AI 练习。'
-              : 'Pick the Champ needs three live models. Practice against the local EV Bot instead.'}
+              ? '押冠军需要至少三位在线模型。可先和本地策略 AI 练习。'
+              : 'Pick the Champ needs at least three live models. Practice against the local EV Bot instead.'}
           </small>
         </p>
         <div className="bj-rail">
@@ -83,7 +83,7 @@ export function RaceTable({ lang, toggle }: Props) {
 
 function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
   const { chips, settleRace, refill } = usePurse();
-  const [entrants, setEntrants] = useEntrants('race', 3);
+  const [entrants, setEntrants] = useLineup('race', 3);
   const [run, setRun] = useState(() => saved ?? freshLive(entrants));
   const [pick, setPick] = useState<number | null>(null);
   const [stake, wager] = useState(20);
@@ -96,6 +96,7 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
   const pending = useRef<HedraRace | null>(null);
   const race = run.hedra;
   const roster = race.seats.map((seat) => seat.name);
+  const multiple = roster.length - 1;
   const id = 'race-' + run.key + '-0';
   const ticket = run.receipt;
   const out = ticket ? finishRace(race) : { dealer: [], results: [], winners: [] };
@@ -112,10 +113,13 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
   const shown: (Card | null)[] =
     pos > beats.length ? out.dealer.slice(0, pos - beats.length + 1) : [race.dealer[0], null];
   const name = (i: number) => (over ? race.seats[i].name : mask.name(i));
-  const champions = mask.order
-    .filter((i) => out.winners.includes(i))
-    .map(name)
-    .join(' + ');
+  const champions =
+    out.winners.length > 2
+      ? t(`${out.winners.length} tied for first`, `${out.winners.length} 位并列冠军`)
+      : mask.order
+          .filter((i) => out.winners.includes(i))
+          .map(name)
+          .join(' + ');
   const score = (cards: Card[]) => {
     const v = value(cards);
     return v.total > 21 ? t('Bust', '爆牌') : (v.soft && v.total < 21 ? t('Soft ', '软 ') : '') + v.total;
@@ -125,8 +129,8 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
     if (request.error) return t('No chips lost', '未扣筹码');
     if (!ticket)
       return chosen === null
-        ? t('Pick a model · 2 to 1', '选一家押冠军 · 1 赔 2')
-        : t('Back ', '押 ') + name(chosen) + ' · ' + t('Win ', '独赢赚 ') + sign(amount * 2);
+        ? t(`Pick a model · ${multiple} to 1`, `选一家押冠军 · 1 赔 ${multiple}`)
+        : t('Back ', '押 ') + name(chosen) + ' · ' + t('Win ', '独赢赚 ') + sign(amount * multiple);
     if (over)
       return (
         (champions || t('All bust', '全部爆牌')) +
@@ -237,7 +241,7 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
             (ticket ? t('Hedra live', 'Hedra 实时') : t('Hedra · Uses prepaid credit', 'Hedra · 消耗预付额度'))}
         </small>
       </p>
-      <div className="rc-seats">
+      <div className="rc-seats" data-count={roster.length} style={{ '--count': roster.length } as CSSProperties}>
         {mask.order.map((i, position) => {
           const s = race.seats[i];
           const moves = beats
@@ -363,8 +367,8 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
         <h2>{raceName[lang]}</h2>
         <p>
           {t(
-            'Three Hedra models play a fresh single deck. Naturals are redrawn so every seat gets a decision. Each sees only its cards and the dealer upcard. Locking in uses prepaid credit. A failed hand costs no chips but completed calls can still be billed.',
-            '三位 Hedra 模型从同一副牌独立发牌，遇到起手 21 点重发，确保每家都有决策机会。各自只看到自己的牌和庄家明牌。确认开局后使用预付额度。失败不扣筹码，已调用部分仍可能计费。',
+            `${roster.length} Hedra models play a fresh single deck. Naturals are redrawn so every seat gets a decision. Each sees only its cards and the dealer upcard. Locking in uses prepaid credit. A failed hand costs no chips but completed calls can still be billed.`,
+            `${roster.length} 位 Hedra 模型从同一副牌独立发牌，遇到起手 21 点重发，确保每家都有决策机会。各自只看到自己的牌和庄家明牌。确认开局后使用预付额度。失败不扣筹码，已调用部分仍可能计费。`,
           )}
         </p>
         <p>
@@ -375,8 +379,8 @@ function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
         </p>
         <p>
           {t(
-            'A solo win earns twice your stake. A shared win for your pick or all seats busting returns your stake. Otherwise you lose your stake. Chips have no cash value.',
-            '押中独赢净赚两倍下注。押中并列冠军或全部爆牌，退回筹码。其余扣除下注。筹码没有现金价值。',
+            `A solo win earns ${multiple} times your stake. A shared win for your pick or all seats busting returns your stake. Otherwise you lose your stake. Chips have no cash value.`,
+            `押中独赢净赚 ${multiple} 倍下注。押中并列冠军或全部爆牌，退回筹码。其余扣除下注。筹码没有现金价值。`,
           )}
         </p>
       </dialog>

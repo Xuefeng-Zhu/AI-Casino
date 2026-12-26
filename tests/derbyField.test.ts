@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { hedraModels } from '../src/hedraRoster';
 import Derby from '../src/DerbyTable';
 import { drawField, lanesFor, guessFor, type DerbyRun } from '../src/derbyField';
 import { liveLegs, raceTasks } from '../src/hedraDerby';
@@ -111,3 +112,41 @@ it('shows the saved Derby settings and refuses mixed or mislabelled receipts', (
   expect(render({ ...race, derbyProfile: 'reasoning' })).toContain('dr-modes');
   expect(render({ ...race, hedra: [hedra[0], ...replies.slice(1)] })).toContain('dr-modes');
 });
+
+it.each([4, 5, 6])(
+  'resumes all %i entrants using the locked identities and quote, not the current defaults',
+  (count) => {
+    const models = hedraModels.slice(-count).reverse();
+    const field = drawField(true, Math.random, count);
+    const answers = raceTasks(ids, models).map((task) => ({
+      ...task,
+      derbyProfile: 'reasoning' as const,
+      ms: 10,
+      move: '1',
+      model: task.modelId,
+      tool: 'test',
+      evidence: 'public',
+    }));
+    const saved: DerbyRun = {
+      ...race,
+      hedra: answers,
+      derbyProfile: 'reasoning',
+      field,
+      pick: count - 1,
+      guess: count - 1,
+      odds: Array(count).fill(count),
+    };
+    expect(guessFor(saved)).toEqual({ actual: count - 1, guess: count - 1, count });
+    const markup = render(saved);
+    expect(markup.match(/class="ac-lane"/g)).toHaveLength(count);
+    expect(markup.match(new RegExp(count + '[.]0×', 'g'))).toHaveLength(count);
+    expect(new Set(lanesFor(field, 'en').map((l) => l.name)).size).toBe(count);
+    expect(new Set(field.choices).size).toBe(count);
+    for (const model of models) expect(markup).not.toContain(model.short);
+    const open = render({ ...saved, field: { ...field, blind: false } });
+    for (const model of models) expect(open).toContain(model.short);
+    expect(render({ ...saved, hedra: answers.slice(1) })).toContain('dr-modes');
+    expect(render({ ...saved, field: { ...field, lanes: field.lanes.slice(1) } })).toContain('dr-modes');
+    expect(render({ ...saved, pick: count })).toContain('dr-modes');
+  },
+);

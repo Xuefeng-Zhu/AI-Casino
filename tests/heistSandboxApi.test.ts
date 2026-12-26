@@ -149,3 +149,17 @@ it('binds the chosen three BYOK entrants to start only and rejects unsupported m
   await post(handle, cmd);
   expect(run).toHaveBeenCalledTimes(1);
 });
+
+it('requires the newly displayed BYOK limit for six models and sizes the progress meter', async () => {
+  const run = vi.fn<typeof executeBenchmark>(async () => {
+    throw new Problem('cancelled');
+  });
+  const { handle } = sandboxApi(run);
+  const cmd = { ...payload(), modelIds: sandboxModels.slice(0, 6).map((m) => m.id) };
+  for (const limitCents of [undefined, 50, 101]) {
+    expect(await post(handle, { ...cmd, limitCents })).toMatchObject({ code: 400, issue: 'invalid' });
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(await post(handle, { ...cmd, limitCents: 100 })).toMatchObject({ status: 'running', total: 72 });
+  expect(run).toHaveBeenCalledTimes(1);
+});

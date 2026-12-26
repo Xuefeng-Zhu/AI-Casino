@@ -6,8 +6,6 @@ import { locals } from './holdemRun';
 import type { Lang } from './lab';
 
 const bots = locals.slice(1);
-const seats = [1, 2, 3];
-const spectatorSeats = [0, 1, 2];
 
 // Winners are engine seats, including the human at seat zero in Play. Only
 // the saved model IDs count toward the Hall, never an alias or a picker index.
@@ -40,6 +38,8 @@ export function usePokerSeats(
   assignment?: Assignment,
 ) {
   const roster = hedra ? entrants.map((m) => m.short) : bots;
+  const seats = roster.map((_, i) => i + 1);
+  const spectatorSeats = roster.map((_, i) => i);
   const rotate = watch && started && !assignment;
   const mask = useIdentity(key, roster, lang, {
     local: !watch && !hedra,

@@ -58,7 +58,7 @@ describe('startGame', () => {
 
   it('rejects bad tables', () => {
     expect(() => startGame(['Ann', 'Ben'], 0)).toThrow(RangeError);
-    expect(() => startGame([...FOUR, 'Eve'], 0)).toThrow(RangeError);
+    expect(() => startGame([...FOUR, 'Eve', 'Fay', 'Gil', 'Hal'], 0)).toThrow(RangeError);
     expect(() => startGame(['Ann', 'Ann', 'Cy'], 0)).toThrow(RangeError);
     expect(() => startGame(THREE, 0.5)).toThrow(RangeError);
     expect(() => startGame(THREE, 0, seeded(1), [200, 200])).toThrow(RangeError);
@@ -177,7 +177,11 @@ describe('payouts', () => {
 
   it('splits ties and gives the odd chip to the first winner left of the button', () => {
     const royal = ['AS', 'KS', 'QS', 'JS', '10S'];
-    const holes = [['2H', '3D'], ['4H', '5D'], ['6H', '7D']];
+    const holes = [
+      ['2H', '3D'],
+      ['4H', '5D'],
+      ['6H', '7D'],
+    ];
     let game = play(rig(startGame(THREE, 0, seeded(14)), holes, royal), 'call', 'fold', 'check');
     while (game.street !== 'done') game = act(game, 'check');
     expect(game.payouts).toEqual([12, 0, 13]);

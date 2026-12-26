@@ -25,7 +25,7 @@ import {
 } from './clubGame';
 import { clubEntrants, clubModelSeat, hedraClubMatch, nextMatch, restore } from './clubRun';
 import { hedraEnabled, hedraError, requestMove } from './hedraGames';
-import { ModelPicker, useEntrants } from './ModelPicker';
+import { ModelPicker, useLineup } from './ModelPicker';
 import { rankThree } from './threeCard';
 import { beep } from './tableFx';
 import './club.css';
@@ -109,7 +109,7 @@ export function ClubTable({
   const t = (en: string, cn: string) => (zh ? cn : en);
   const storage = 'ai-casino:club-v1-' + kind + watch;
   const [run, setRun] = useState(() => restore(kind, storage, watch));
-  const [entrants, chooseEntrants] = useEntrants(watch ? kind + 'Race' : kind, 3);
+  const [entrants, chooseEntrants] = useLineup(watch ? kind + 'Race' : kind, 3);
   const [duel, setDuel] = useState(false);
   // Never restore authorization to spend from storage. A resumed hand needs a fresh click.
   const [confirmed, confirm] = useState(false);
@@ -143,7 +143,11 @@ export function ClubTable({
   const last = g?.log.at(-1);
   const moves = g ? options(g) : [];
   const delta = done ? profit(g!) : [];
-  const results = paid && done ? pokerResults(watch, profiles, clubEntrants(run), g.winners) : undefined;
+  const multiple = opponents.length - 1;
+  const results =
+    paid && done && g.log.some((e) => watch || e.actor !== 0)
+      ? pokerResults(watch, profiles, clubEntrants(run), g.winners)
+      : undefined;
   const picked = run.pick;
   const category = (cards: string[]) =>
     (zh
@@ -214,7 +218,7 @@ export function ClubTable({
         let next: Club;
         if (game.pause) next = apply(game, 'roll');
         else {
-          const seat = clubModelSeat(game, run.profiles!);
+          const seat = clubModelSeat(game, run.profiles!, watch);
           const view = { ...viewForActor(game), limit: game.limit };
           const modelId = clubEntrants(run)[seat].id;
           const answer = await requestMove(kind, seat, view, signal, modelId);
@@ -396,11 +400,11 @@ export function ClubTable({
         : t('Your net ', '你的净收益 ') + sign(receipt?.delta ?? delta[0])
     : picking
       ? picked === undefined
-        ? t('Select a seat · Win 2 to 1', '点选座位 · 独赢净赚两倍')
-        : t('Backing ', '押 ') + name(picked) + ' · ' + sign(stake * 2)
+        ? t(`Select a seat · Win ${multiple} to 1`, `点选座位 · 独赢净赚 ${multiple} 倍`)
+        : t('Backing ', '押 ') + name(picked) + ' · ' + sign(stake * multiple)
       : !g
         ? dice
-          ? t('Entry 10 · Last one wins 40', '每人 10 · 最后赢家拿 40')
+          ? t('Entry 10 · Last one wins ', '每人 10 · 最后赢家拿 ') + names.length * 10
           : t('Ante 1 · Limit ', '底注 1 · 最多投入 ') + Math.min(97, chips)
         : g.pause
           ? losers
@@ -471,7 +475,9 @@ export function ClubTable({
             />
           )}
         </div>
-        <div className="ht-rivals">{opponents.map(seat)}</div>
+        <div className="ht-rivals" data-rivals={opponents.length}>
+          {opponents.map(seat)}
+        </div>
         <div className="ht-pot">
           {g && dice && g.bid ? (
             <>
@@ -585,7 +591,7 @@ export function ClubTable({
                     kind,
                     4,
                     Math.floor(Math.random() * 2147483646) + 1,
-                    run.first,
+                    run.first % 4,
                     dice ? 10 : Math.min(97, chips),
                   ),
                 });
@@ -687,16 +693,16 @@ export function ClubTable({
         <p>
           {paid
             ? t(
-                'Three Hedra models play live. Each model action and retry spends prepaid API credit. Cancelling an unfinished hand does not settle chips. Sent calls can still incur costs.',
-                '三位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消未完对局不结算筹码，已发出的请求仍可能计费。',
+                `${opponents.length} Hedra models play live. Each model action and retry spends prepaid API credit. Cancelling an unfinished hand does not settle chips. Sent calls can still incur costs.`,
+                `${opponents.length} 位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消未完对局不结算筹码，已发出的请求仍可能计费。`,
               )
             : t('Three local bots. Hover or tap a seat for details.', '对手为三位本地 AI。悬停或点按座位查看解读。')}
         </p>
         {paid && watch && (
           <p>
             {t(
-              'A sole winner pays twice the stake in profit. Shared wins refund your stake. A miss loses the stake.',
-              '押中独赢净赚两倍，押中并列退注，否则扣除下注。',
+              `A sole winner pays ${multiple} to 1. Shared wins refund your stake. A miss loses the stake.`,
+              `押中独赢净赚 ${multiple} 倍，押中并列退注，否则扣除下注。`,
             )}
           </p>
         )}

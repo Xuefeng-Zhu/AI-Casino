@@ -915,3 +915,24 @@
     font-size: 15px;
   }
 }
+
+/* Up to six racers may share a tile at the start and at each checkpoint. */
+.vh-figure:is([data-size='4'], [data-size='5'], [data-size='6']) {
+  inset: auto;
+  width: 36%;
+  aspect-ratio: 1;
+  left: 0;
+  top: 9%;
+}
+.vh-figure:is([data-size='4'], [data-size='5'], [data-size='6']):is([data-slot='1'], [data-slot='4']) {
+  left: 32%;
+}
+.vh-figure:is([data-size='4'], [data-size='5'], [data-size='6']):is([data-slot='2'], [data-slot='5']) {
+  left: 64%;
+}
+.vh-figure:is([data-slot='3'], [data-slot='4'], [data-slot='5']) {
+  top: 52%;
+}
+.vh-figure[data-size='4'][data-slot='3'] {
+  left: 32%;
+}

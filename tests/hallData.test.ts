@@ -124,13 +124,13 @@ it('recovers only complete Hedra races from the tab, exactly once and without st
   expect(data.size).toBe(1);
 });
 
-it('counts one to three Hold’em rivals in Play and two to three entrants in Pick', () => {
+it('counts up to six funded Hold’em rivals with at least two seats in Pick', () => {
   disk();
   for (const mode of ['play', 'pick'] as const) {
-    for (let n = 0; n <= 4; n++) {
-      const results = [...trio, { model: ids[3], outcome: 'loss' as const }].slice(0, n);
+    for (let n = 0; n <= 7; n++) {
+      const results = ids.slice(0, n).map((model) => ({ model, outcome: 'loss' as const }));
       expect(recordLiveMatch({ game: 'holdem', mode, id: 'players-' + n, results })).toBe(
-        n >= (mode === 'play' ? 1 : 2) && n <= 3,
+        n >= (mode === 'play' ? 1 : 2) && n <= 6,
       );
     }
   }
@@ -183,4 +183,29 @@ it('requires explicit limit status with no answer on saved Derby legs', () => {
     race.legs![0].runs[0] = malformed;
     expect(recordLiveMatch(race)).toBe(false);
   }
+});
+
+it('credits every member of a six-model lineup on every live table and rejects seat seven', () => {
+  const db = disk();
+  for (const game of liveGames) {
+    const mode = game === 'undercover' ? 'play' : 'pick';
+    for (const n of [6, 7]) {
+      const results: LiveResult[] = ids
+        .slice(0, n)
+        .map((model, i) =>
+          game === 'trap' ? { model, outcome: 'scored', hits: 4, attempts: 6 } : { model, outcome: i ? 'loss' : 'win' },
+        );
+      const legs =
+        game === 'derby'
+          ? legsFor(draw(0)).map((q) => ({ id: q.id, runs: results.map((_, i) => ({ answer: q.answer, ms: i + 1 })) }))
+          : undefined;
+      expect(recordLiveMatch({ game, mode, id: 'size-' + n, results, legs })).toBe(n === 6);
+    }
+  }
+  expect(db.size).toBe(liveGames.length);
+  const records = summarize(
+    [...db.values()].map((v) => JSON.parse(v)),
+    'legacy',
+  );
+  expect(records.get(ids[5])).toHaveLength(liveGames.length);
 });

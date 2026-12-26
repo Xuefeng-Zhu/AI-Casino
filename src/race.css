@@ -133,3 +133,34 @@
   background: #125448;
   color: white;
 }
+
+.pt.race .rc-seats:not([data-count='3']) {
+  width:94%;
+  left:3%;
+  grid-template-columns:repeat(var(--count),minmax(0,1fr));
+  --room:calc(84vw / var(--count));
+  --ch:min(17vh,calc(64vw / var(--count)));
+  gap: 20px 8px;
+}
+.pt.race .rc-seat .bj-ribbon {
+  max-width:100%;
+  white-space:normal;
+  padding-inline:0.33em;
+  gap:0.25em;
+  font-size:clamp(14px, calc(11vw / var(--count)),calc(2 * var(--f)));
+}
+.rc-seat .rc-form {overflow-wrap:anywhere;max-width:100%}
+@media (max-width:720px), (max-aspect-ratio:1/1) {
+  .pt.race .rc-seats:not([data-count='3']) {
+    --ch:min(18vw,10vh);
+    --room:25vw;
+    width:100%;
+    left:auto;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  .pt.race .rc-seats[data-count='4']:not([data-count='3']) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    --room:39vw;
+  }
+  .pt.race .rc-seat .bj-ribbon{font-size:clamp(13px,3.7vw,19px);}
+}

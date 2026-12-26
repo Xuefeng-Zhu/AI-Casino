@@ -1,7 +1,7 @@
 import { hedraEnabled } from './hedraGames';
 import { useQuiz } from './HedraQuiz';
-import { ModelPicker, useEntrants } from './ModelPicker';
-import { resolveEntrants } from './hedraRoster';
+import { ModelPicker, useLineup } from './ModelPicker';
+import { resolveLineup } from './hedraRoster';
 import { derbyLabel } from './liveStats';
 import { liveLegs, replyProfile, raceTasks, derbyHistory, saveDerby } from './hedraDerby';
 import { HallLink } from './HallLink';
@@ -25,15 +25,15 @@ import {
   CircleHelp,
 } from 'lucide-react';
 import { colors, useGame, useClock, Outcome, label, type TableProps } from './arcadeKit';
-import { drawField, lanesFor, guessFor, type DerbyRun as Run, type Lanes } from './derbyField';
+import { drawField, validField, lanesFor, guessFor, type DerbyRun as Run, type Lanes } from './derbyField';
 import { DERBY_BONUS, derbyBonus } from './parlor';
 import { toolType, tracks, disciplines, legsFor, draw, preview, standings, type Question } from './derby';
 import { derbyDelta, legPoints, form } from './derbyForm';
 import { beep } from './tableFx';
 import './derby.css';
 function Horse({ i }: { i: number }) {
-  const body = ['#b95029', '#e3e1d0', '#70404a'][i],
-    trim = ['#51223c', '#8895ae', '#271530'][i];
+  const body = ['#b95029', '#e3e1d0', '#70404a', '#9473c7', '#8caa81', '#cb8c96'][i],
+    trim = ['#51223c', '#8895ae', '#271530', '#382d62', '#27574c', '#5f293b'][i];
   return (
     <svg className="ac-horse" viewBox="0 0 46 32" shapeRendering="crispEdges" aria-hidden="true">
       <path fill={trim} d="M13 15H6v2H2v4H0v4h5v-4h4v-2h4zM24 16v-5h3V8h7v7z" />
@@ -163,7 +163,7 @@ function RacingForm({
 }) {
   const el = useRef<HTMLDialogElement>(null);
   const [idx, select] = useState(initial);
-  const { legs } = useMemo(() => preview(ids), [ids]);
+  const { legs } = useMemo(() => preview(ids, lanes.length), [ids, lanes.length]);
   const runner = runners[idx];
   const selected = lanes.find((l) => l.model === idx)!;
   const lang = zh ? 'zh' : 'en';
@@ -239,8 +239,8 @@ function RacingForm({
         <h3>
           {disciplines[filter][lang]} · {zh ? '历史赛段' : 'Past legs'}
         </h3>
-        {rows.map((q) => (
-          <details key={q.id}>
+        {rows.map((q, j) => (
+          <details key={q.id + '-' + j}>
             <summary>
               {difficulty(q.difficulty)} · {selected.name} {legPoints(q)[idx] ? '✓' : '✕'} {result(q, idx, zh)} ·{' '}
               {seconds(q.runs[idx].ms)}
@@ -270,10 +270,22 @@ function ranks(values: number[]) {
 }
 function checkedRace(game?: Run | null) {
   if (!game?.hedra || replyProfile(game.hedra) !== (game.derbyProfile ?? 'legacy')) return;
-  const models = resolveEntrants(
-    game.hedra.slice(0, 3).map((v) => v.model),
-    3,
-  );
+  const count = game.hedra.length / 4;
+  const seat = (n: number) => Number.isInteger(n) && n >= 0 && n < count;
+  if (
+    !seat(game.pick) ||
+    (game.guess !== undefined && !seat(game.guess)) ||
+    !Array.isArray(game.odds) ||
+    game.odds.length !== count ||
+    !game.odds.every((n) => Number.isInteger(n * 10) && n >= 1.1 && n <= 9) ||
+    !Number.isInteger(game.pos) ||
+    game.pos < 0 ||
+    game.pos > 4 ||
+    !tracks[game.course] ||
+    (game.field !== undefined && !validField(game.field, count))
+  )
+    return;
+  const models = resolveLineup(game.hedra.slice(0, count).map((v) => v.model));
   if (!models) return;
   try {
     return { game, models, questions: liveLegs(game.ids, game.hedra, models) };
@@ -290,8 +302,9 @@ export default function Derby(props: TableProps) {
   const game = race?.game;
   const run = saved ? game : undefined;
   const profile = game ? (game.derbyProfile ?? 'legacy') : 'reasoning';
-  const [picked, setPicked] = useEntrants('derby', 3);
+  const [picked, setPicked] = useLineup('derby', 3);
   const models = race?.models ?? picked;
+  const count = models.length;
   const names = models.map((m) => m.short);
   const fullNames = models.map((m) => m.name);
   const quiz = useQuiz('derby', zh);
@@ -299,7 +312,11 @@ export default function Derby(props: TableProps) {
   const [course, setCourse] = useState(game?.course ?? 0);
   const [ids, setIds] = useState(() => game?.ids ?? draw(course));
   const [field, setField] = useState(
-    () => game?.field ?? (game ? { blind: false, lanes: names.map((_, i) => ({ model: i, silk: i })) } : drawField()),
+    () =>
+      game?.field ??
+      (game
+        ? { blind: false, lanes: names.map((_, i) => ({ model: i, silk: i })) }
+        : drawField(true, Math.random, count)),
   );
   const [pick, setPick] = useState(game?.pick ?? -1);
   const [guess, setGuess] = useState<number | undefined>(game?.guess);
@@ -310,14 +327,17 @@ export default function Derby(props: TableProps) {
   const [focus, setFocus] = useState(-1);
   const [guide, open] = useState<number>();
   const legs = useMemo(() => legsFor(ids).map(({ type, difficulty }) => ({ type, difficulty })), [ids]);
-  const runners = useMemo(() => form(history, legs), [history, legs]);
-  const display = useMemo(() => (focus < 0 ? runners : form(history, [legs[focus]])), [focus, runners, legs, history]);
+  const runners = useMemo(() => form(history, legs, count), [history, legs, count]);
+  const display = useMemo(
+    () => (focus < 0 ? runners : form(history, [legs[focus]], count)),
+    [focus, runners, legs, history, count],
+  );
   const odds = game?.odds ?? runners.map((s) => s.odds);
   const pos = game?.pos ?? 0;
   const revealed = race?.questions.slice(0, pos) ?? [];
   const last = revealed.at(-1);
   const points = last ? legPoints(last) : [];
-  const { scores, winners, best } = standings(revealed);
+  const { scores, winners, best } = standings(revealed, count);
   const leaders = lanes.filter((l) => winners.includes(l.model));
   const title = leaders.map((l) => l.name).join(' / ') || (zh ? '全部失手' : 'No finish');
   const name = tracks[course][lang];
@@ -350,7 +370,7 @@ export default function Derby(props: TableProps) {
           );
         }
         const delta = finish(
-          derbyDelta(winners, pick, run.stake, odds[pick]),
+          derbyDelta(winners, pick, run.stake, odds[pick], count),
           label(ticket('en'), ticket('zh')),
           label(victor ? 'Winner · ' + victor : 'No finish', victor ? '冠军 · ' + victor : '全部失手'),
           prediction,
@@ -361,8 +381,8 @@ export default function Derby(props: TableProps) {
     },
     zh,
   );
-  function choose(c: number, blind = field.blind) {
-    setField(drawField(blind));
+  function choose(c: number, blind = field.blind, size = picked.length) {
+    setField(drawField(blind, Math.random, size));
     setGuess(undefined);
     setIds(draw(c));
     setCourse(c);
@@ -374,6 +394,7 @@ export default function Derby(props: TableProps) {
   const quote = pick >= 0 ? Math.round((game?.stake ?? stake) * odds[pick]) : 0;
   const previewing = !game;
   const tools = legs.some((l) => l.type === toolType);
+  const calls = count * (tools ? 5 : 4);
   return (
     <div className="dr">
       {previewing && !hedraEnabled && (
@@ -394,13 +415,13 @@ export default function Derby(props: TableProps) {
                 onChange={(next) => {
                   setPicked(next);
                   refresh(derbyHistory(next));
-                  choose(course);
+                  choose(course, field.blind, next.length);
                 }}
               />
               <small>
                 {zh
-                  ? `开跑后消耗预付额度 · ${tools ? '最多 15' : 12} 次推理 · low · 每次最多 2048 tokens`
-                  : `Prepaid credit · ${tools ? 'up to 15' : 12} calls per race · low · 2048 tokens per call`}
+                  ? `开跑后消耗预付额度 · ${tools ? '最多 ' : ''}${calls} 次推理 · low · 每次最多 2048 tokens`
+                  : `Prepaid credit · ${tools ? 'up to ' : ''}${calls} calls per race · low · 2048 tokens per call`}
               </small>
             </div>
           )}
@@ -656,7 +677,7 @@ export default function Derby(props: TableProps) {
                     </small>
                   </div>
                   <div className="dr-options">
-                    {(field.choices ?? [0, 1, 2]).map((i) => (
+                    {(field.choices ?? field.lanes.map((l) => l.model)).map((i) => (
                       <button key={i} aria-pressed={guess === i} onClick={() => setGuess(guess === i ? undefined : i)}>
                         {names[i]}
                       </button>
@@ -796,8 +817,8 @@ export default function Derby(props: TableProps) {
           </summary>
           <p>
             {zh
-              ? '4 段总分最高者胜。每段答对按快慢得 5、4、3 分，同速同分。答错或生成超限得 0 分。独赢按锁定赔率返还，含本金。押中并列或全员零分退回，其余输掉下注。'
-              : 'Highest total wins over four legs. Correct answers score 5, 4 or 3 by speed. Equal times tie. Wrong answers and token limits earn zero. Solo wins pay the locked odds including stake. Tied picks or no finish refund. Other picks lose.'}
+              ? '4 段总分最高者胜。每段最快答对得 5 分，每多一位更快答对的对手减 1 分，最低 1 分，同速同分。答错或生成超限得 0 分。独赢按锁定赔率返还，含本金。押中并列或全员零分退回，其余输掉下注。'
+              : 'Highest total wins over four legs. The fastest correct answer earns 5. Subtract 1 per faster correct rival, down to 1. Equal times tie. Wrong answers and token limits earn zero. Solo wins pay the locked odds including stake. Tied picks or no finish refund. Other picks lose.'}
           </p>
           <p>
             {zh

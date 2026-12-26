@@ -97,3 +97,16 @@ describe('Derby settlement', () => {
     expect(p.get().chips).toBe(1026);
   });
 });
+
+it('uses field size for smoothing, distinguishes fifth from sixth and keeps tied winners whole', () => {
+  const six = row(0, 1, [600, 500, 400, 300, 200, 100]);
+  expect(legPoints(six)).toEqual([1, 1, 2, 3, 4, 5]);
+  expect(form([fast], [fast], 6).map((v) => v.odds)).toEqual([6, 6, 6, 6, 6, 6]);
+  const history = form([six, fast], [fast], 6);
+  expect(history.map((v) => v.recent)).toEqual([[6], [5], [4], [3], [2], [1]]);
+  expect(history[5].odds).toBeLessThan(history[0].odds);
+  expect(derbyDelta([5], 5, 10, 6, 6)).toBe(50);
+  expect(derbyDelta([4, 5], 5, 10, 6, 6)).toBe(0);
+  expect(derbyDelta([4, 5], 3, 10, 6, 6)).toBe(-10);
+  expect(() => derbyDelta([5], 0, 10, 6, 5)).toThrow();
+});

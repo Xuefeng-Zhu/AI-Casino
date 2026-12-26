@@ -1,6 +1,13 @@
 import { HallLink } from './HallLink';
-import { hedraHeistModels, resolveEntrants, sandboxModels, hedraModels } from './hedraRoster';
-import { ModelPicker, useEntrants } from './ModelPicker';
+import {
+  hedraHeistModels,
+  resolveEntrants,
+  resolveLineup,
+  sandboxModels,
+  hedraModels,
+  hedraSpyModels,
+} from './hedraRoster';
+import { ModelPicker, useLineup } from './ModelPicker';
 import { HeistSandbox, type SandboxView } from './HeistSandbox';
 import { reportProblem, tableFetch } from './monitor';
 import { flaskIcon, Portrait } from './CasinoArt';
@@ -19,10 +26,10 @@ import { chase, chaseResult, crews as localCrews, shuffled } from './arcadeRules
 import { begin, suggest, forecast, guards, maps, step, moves, type Power, type Run } from './heist';
 import { speak, ask, vote, nextRound, startSpy, word, pairs, valid, type Spy } from './undercover';
 
-function payout(zh: boolean) {
+function payout(zh: boolean, count: number) {
   return zh
-    ? '独赢净赚两倍，押中并列退回筹码，押错输掉下注。'
-    : 'Solo win +2× stake. Shared win refunds your pick. Miss loses the stake.';
+    ? `独赢净赚 ${count - 1} 倍，押中并列退回筹码，押错输掉下注。`
+    : `Solo win +${count - 1}× stake. Shared win refunds your pick. Miss loses the stake.`;
 }
 export default function Arcade(props: Props) {
   const { mode, lang, toggle } = props,
@@ -222,8 +229,8 @@ function Planning({
       ) : (
         <p role="status">
           {zh
-            ? '三个模型同时看同一张地图，各自选择路线和技能。收到全部方案后同步起跑。'
-            : 'Each model chooses its own route and powers. All three start together once plans are in.'}
+            ? '所有模型同时看同一张地图，各自选择路线和技能。收到全部方案后同步起跑。'
+            : 'Each model chooses its own route and powers. All start together once plans are in.'}
         </p>
       )}
       <div className="ac-row">
@@ -328,7 +335,9 @@ function Vault(props: TableProps) {
   const match =
     saved &&
     (((!saved.source || saved.source === 'local') && !saved.log) ||
-      (saved.source === 'hedra' && (!saved.log || verifiedRace(saved.log, saved.modelIds))))
+      (saved.source === 'hedra' &&
+        (saved.modelIds === undefined || resolveLineup(saved.modelIds)) &&
+        (!saved.log || verifiedRace(saved.log, saved.modelIds))))
       ? saved
       : null;
   const [end, setEnd] = useState<{ game: VaultRun; title: string; delta: number | null }>();
@@ -348,12 +357,12 @@ function Vault(props: TableProps) {
   const sandbox = source === 'sandbox';
   const [locked, lock] = useState(false);
   const [board, setBoard] = useState<SandboxView>();
-  const [entrants, setEntrants] = useEntrants('heist', 3);
-  const [lab, setLab] = useEntrants('heistSandbox', 3, sandboxModels);
+  const [entrants, setEntrants] = useLineup('heist', 3);
+  const [lab, setLab] = useLineup('heistSandbox', 3, sandboxModels);
   const team = sandbox
     ? lab
     : current?.source === 'hedra'
-      ? (resolveEntrants(current.modelIds, 3) ?? hedraHeistModels)
+      ? (resolveLineup(current.modelIds) ?? hedraHeistModels)
       : entrants;
   const crews = source === 'local' ? localCrews : team.map((m) => m.short);
   const fresh = useRef(false);
@@ -422,9 +431,11 @@ function Vault(props: TableProps) {
           ? '全部失手'
           : 'No escape';
       const delta = finish(
-        raceDelta(winners, pick, match.stake),
+        raceDelta(winners, pick, match.stake, crews.length),
         label(sources[source] + ' · ' + crews[pick], sources[source] + ' · ' + crews[pick]),
         label('Top ' + (winners.length ? title : '—'), '冠军 ' + (winners.length ? title : '—')),
+        undefined,
+        crews.length,
       );
       if (source === 'hedra' && match.log) recordRace(match.id, match.log, match.modelIds, winners);
       setEnd({ delta, title, game: match });
@@ -766,6 +777,7 @@ function Vault(props: TableProps) {
             )}
             {sandbox ? (
               <HeistSandbox
+                key={lab.map((m) => m.id).join(',')}
                 modelIds={lab.map((m) => m.id)}
                 zh={zh}
                 mask={mask}
@@ -874,7 +886,7 @@ function Vault(props: TableProps) {
                       )}
                   {!current && (
                     <small>
-                      {payout(zh)} {zh ? '全败也退回。' : 'All fail refunds.'}
+                      {payout(zh, crews.length)} {zh ? '全败也退回。' : 'All fail refunds.'}
                     </small>
                   )}
                 </>
@@ -1228,8 +1240,8 @@ function Undercover(props: TableProps) {
   const [source, chooseSource] = useState<'hedra' | 'local'>(hedraEnabled ? 'hedra' : 'local');
   const online = source !== 'local';
   const service = 'Hedra';
-  const [quick, setQuick] = useState(true);
-  const [spyModels, setSpyModels] = useEntrants('undercover', quick ? 3 : 4);
+  const [spyModels, setSpyModels] = useLineup('undercover');
+  const quick = spyModels.length === 3;
   const [reviewError, setReviewError] = useState(false);
   const [busy, setBusy] = useState<SpyAction['kind'] | 'start' | null>(null);
   const [error, fail] = useState<SpyError | undefined>(
@@ -1427,7 +1439,7 @@ function Undercover(props: TableProps) {
           </b>
         )}
       </div>
-      <div className={'ac-seats' + (opponents.length === 3 ? ' quick' : '')}>
+      <div className={'ac-seats' + (opponents.length !== 4 ? ' quick' : '')}>
         {[...mask.order, 0].map((i) => {
           const portrait = i === 0 ? 0 : mask.color(i) + 1;
           const out = r && !r.alive.includes(i);
@@ -1519,26 +1531,20 @@ function Undercover(props: TableProps) {
             </div>
             {live && (
               <div className="ac-row">
-                <button
-                  aria-pressed={quick}
-                  disabled={!!busy}
-                  onClick={() => {
-                    setQuick(true);
-                    if (!quick && budgetBlocked) fail(undefined);
-                  }}
-                >
-                  {zh ? '快速 · 3 模型' : 'Quick · 3 models'}
-                </button>
-                <button
-                  aria-pressed={!quick}
-                  disabled={!!busy}
-                  onClick={() => {
-                    setQuick(false);
-                    if (quick && budgetBlocked) fail(undefined);
-                  }}
-                >
-                  {zh ? '完整 · 4 模型' : 'Full · 4 models'}
-                </button>
+                {[3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    aria-pressed={spyModels.length === n}
+                    disabled={!!busy}
+                    onClick={() => {
+                      if (n === spyModels.length) return;
+                      setSpyModels([...new Set([...spyModels, ...hedraSpyModels, ...hedraModels])].slice(0, n));
+                      fail(undefined);
+                    }}
+                  >
+                    {zh ? (n === 3 ? '快速 · ' : '') + n + ' 模型' : (n === 3 ? 'Quick · ' : '') + n + ' models'}
+                  </button>
+                ))}
                 {!busy && (
                   <ModelPicker
                     game="undercover"

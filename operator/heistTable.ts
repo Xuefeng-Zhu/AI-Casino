@@ -3,7 +3,7 @@ import { replay, type HeistCommand, type HeistReply, type RaceLog } from '../src
 import { blankLog, compete, type Runner, type Failure } from './heistPlanner';
 import { untracked, type Batch } from './sentryServer';
 type Job = { log: RaceLog; at: number; running: boolean; failure?: Failure; attempts: number };
-export function createHeistTable(provider: Runner, now = Date.now, batch: Batch = untracked) {
+export function createHeistTable(provider: Runner, now = Date.now, batch: Batch = untracked, count = 3) {
   const jobs = new Map<string, Job>();
   const error = (issue: 'expired' | 'busy'): HeistReply => ({ status: 'failed', issue, counts: [], done: [] });
   let limitedUntil = 0;
@@ -17,7 +17,7 @@ export function createHeistTable(provider: Runner, now = Date.now, batch: Batch 
         if (failure?.retryAt) limitedUntil = Math.max(limitedUntil, failure.retryAt);
       })
       .catch(() => {
-        job.failure = { issue: 'model', failed: [0, 1, 2] };
+        job.failure = { issue: 'model', failed: job.log.lanes.map((_, i) => i) };
       })
       .finally(() => {
         job.running = false;
@@ -45,7 +45,7 @@ export function createHeistTable(provider: Runner, now = Date.now, batch: Batch 
     if (!job) {
       if (cmd.kind !== 'start') return error('expired');
       if (jobs.size >= 120) return error('busy');
-      job = { log: blankLog(cmd.level, cmd.clock, cmd.alert), at: time, running: false, attempts: 0 };
+      job = { log: blankLog(cmd.level, cmd.clock, cmd.alert, count), at: time, running: false, attempts: 0 };
       jobs.set(cmd.id, job);
     }
     job.at = time;

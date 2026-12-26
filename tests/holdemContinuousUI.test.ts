@@ -92,3 +92,39 @@ it('prevents bets on a busted seat and explains heads-up pricing before a fresh 
   expect(markup).not.toContain('hmp-trigger');
   expect(markup).toMatch(/class="pt-primary" disabled/);
 });
+
+it.each([true, false])('renders six selected AI seats and the matching player count (pick=%s)', (watch) => {
+  const options = hedraModels.slice(-6);
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => (key.startsWith('casino:entrants:') ? JSON.stringify(options.map((m) => m.id)) : null),
+  });
+  const html = renderToStaticMarkup(createElement(HoldemTable, { watch, lang: 'en', toggle: () => {} }));
+  expect(seats(html).match(/class="ht-seat"/g)).toHaveLength(6);
+  expect(html).toContain(watch ? '6 players' : '7 players');
+  if (watch) expect(html).toContain('Sole winner pays 5 to 1');
+  for (const m of options) expect(seats(html)).not.toContain(m.short);
+});
+
+it('restores a 6-AI table with a busted first seat and the 5-way payout', () => {
+  const entrants = hedraModels.slice(0, 6);
+  const markup = render(
+    {
+      ...fresh(),
+      buy: 200,
+      source: 'hedra',
+      handNo: 2,
+      assignment: assign(6),
+      button: 1,
+      stacks: [0, 400, 200, 200, 200, 200],
+      profiles: [5, 4, 3, 2, 1, 0],
+      entrants,
+    },
+    true,
+  );
+  expect(markup).toContain('Hand 2');
+  expect(markup).toContain('5 players');
+  expect(markup).toContain('Sole winner pays 4 to 1');
+  expect(seats(markup)).toMatch(/class="ht-seat eliminated"[^>]+disabled/);
+  for (const m of entrants) expect(seats(markup)).toContain(m.short);
+  expect(markup).not.toContain('hmp-trigger');
+});

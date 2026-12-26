@@ -34,9 +34,9 @@ export function useGame<T extends { id: string; stake: number }>(props: Props) {
     beep(440, 660, 880);
     update({ ...data, id: mode + '-' + crypto.randomUUID(), stake } as T);
   }
-  function finish(delta: number, left: Text, right: Text, guess?: DerbyGuess) {
+  function finish(delta: number, left: Text, right: Text, guess?: DerbyGuess, count?: number) {
     if (!run) return null;
-    const ticket = settleArcade(run.id, mode, run.stake, delta, left, right, guess);
+    const ticket = settleArcade(run.id, mode, run.stake, delta, left, right, guess, count);
     update(null);
     beep(...(ticket && ticket.delta > 0 ? [520, 660, 780, 1040] : [360, 250]));
     if (ticket && ticket.delta > 0) celebrate();

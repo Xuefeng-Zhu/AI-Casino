@@ -332,3 +332,38 @@
     height: calc(2.5 * var(--die) + 14px);
   }
 }
+
+/* A wider desktop row keeps all rivals above the active player. On phones
+   four seats split into pairs and five or six use two rows of three. */
+.club .ht-rivals[data-rivals='4'] { --columns: 4; }
+.club .ht-rivals[data-rivals='5'] { --columns: 5; }
+.club .ht-rivals[data-rivals='6'] { --columns: 6; }
+.club .ht-rivals:not([data-rivals='3']) {
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  width: 100%;
+  gap: 14px 4px;
+}
+.club .ht-rivals:not([data-rivals='3']) .ht-seat {
+  --room: calc(84vw / var(--columns));
+  --die: min(calc(14vw / var(--columns)), 5vh);
+  --ch: min(13vh, calc(53vw / var(--columns)));
+}
+.club .ht-rivals:not([data-rivals='3']) .bj-ribbon {
+  font-size: clamp(14px, 1.6vw, 26px);
+  padding-inline: 0.28em;
+  max-width: 100%;
+  white-space: normal;
+}
+.cup-4 {filter:hue-rotate(90deg)}
+.cup-5 {filter:hue-rotate(165deg)}
+.cup-6 {filter:hue-rotate(225deg)}
+.club .ht-controls:has(.ht-move:nth-child(5)) { flex-wrap: wrap; }
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .pt.bj.club:has(.ht-rivals:not([data-rivals='3'])) > .ht-room { row-gap:10px; }
+  .club .ht-rivals:not([data-rivals='3']) { --columns: 3; }
+  .club .ht-rivals[data-rivals='4']:not([data-rivals='3']) { --columns: 2; }
+  .club .ht-rivals:not([data-rivals='3']) .ht-seat {
+    --ch: min(15vw, 9vh);
+    --die: min(6vw, 3.9vh);
+  }
+}

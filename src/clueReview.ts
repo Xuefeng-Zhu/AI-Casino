@@ -27,7 +27,8 @@ function valid(value: TableReview) {
   if (
     value.provider !== 'hedra' ||
     !Array.isArray(words) ||
-    ![4, 5].includes(words.length) ||
+    words.length < 4 ||
+    words.length > lineupFor(value.provider, value.modelIds).length + 1 ||
     (value.modelIds !== undefined && lineupFor(value.provider, value.modelIds).length !== words.length - 1) ||
     !words.every((w) => typeof w.zh === 'string' && typeof w.en === 'string')
   )
@@ -40,7 +41,7 @@ function valid(value: TableReview) {
     !clues.every((row) => Array.isArray(row) && row.length >= 1 && row.every((s) => typeof s === 'string'))
   )
     return false;
-  if (!Array.isArray(ballots) || !ballots.length || ballots.length > 12) return false;
+  if (!Array.isArray(ballots) || !ballots.length || ballots.length > (words.length - 1) * 3) return false;
   const unique = new Set(ballots.map((v) => v.round + '-' + v.seat));
   return (
     unique.size === ballots.length &&

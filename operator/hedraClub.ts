@@ -18,7 +18,7 @@ export function clubPrompt(kind: Kind, state: unknown) {
   const s = state as ReturnType<typeof viewForActor> & { limit?: number };
   const { actor, active, round, price, paid, turns, seen, bid, cards, limit = 97 } = s;
   const dice = kind === 'dice';
-  check(s.kind === kind && Array.isArray(paid) && [3, 4].includes(paid.length));
+  check(s.kind === kind && Array.isArray(paid) && int(paid.length, 3, 7));
   const seat = (x: unknown) => int(x, 0, paid.length - 1);
   check(
     seat(actor) &&
@@ -29,7 +29,10 @@ export function clubPrompt(kind: Kind, state: unknown) {
       new Set(active).size === active.length,
   );
   check(
-    [1, 2, 4].includes(price) && int(round, 1, dice ? paid.length - 1 : 6) && int(turns, 0, 300) && int(limit, 10, 97),
+    [1, 2, 4].includes(price) &&
+      int(round, 1, dice ? paid.length - 1 : 6) &&
+      int(turns, 0, dice ? 690 : 42) &&
+      int(limit, 10, 97),
   );
   check(
     paid.every((x) => int(x, 1, limit)) &&
@@ -45,12 +48,18 @@ export function clubPrompt(kind: Kind, state: unknown) {
   );
   if (!dice) check(new Set(cards).size === cards.length);
   const legalBid = (x: unknown) =>
-    typeof x === 'string' && /^bid:([1-9]|1[0-9]|20):[1-6]$/.test(x) && +x.split(':')[1] <= active.length * 5;
+    typeof x === 'string' && /^bid:([1-9]|[12][0-9]|3[0-5]):[1-6]$/.test(x) && +x.split(':')[1] <= active.length * 5;
   check(bid === undefined || (dice && legalBid(bid)));
-  check(Array.isArray(s.history) && s.history.length <= (dice ? 120 : 28));
+  check(Array.isArray(s.history) && s.history.length <= (dice ? 6 * (4 * active.length + 1) : 7 * paid.length));
   const history = s.history.map(({ actor, move, cost, out }) => {
     check(seat(actor) && (out === undefined || seat(out)) && int(cost, 0, 16));
-    check(typeof move === 'string' && (dice ? legalBid(move) : /^(look|fold|call|raise|duel:[0-3])$/.test(move)));
+    check(
+      typeof move === 'string' &&
+        (dice
+          ? legalBid(move)
+          : /^(look|fold|call|raise)$/.test(move) ||
+            (/^duel:[0-6]$/.test(move) && seat(Number(move.slice(5))) && Number(move.slice(5)) !== actor)),
+    );
     return { actor, move, cost, out, round };
   });
   const g: Club = {

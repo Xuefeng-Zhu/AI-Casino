@@ -6,13 +6,18 @@ export type RaceQuestion = Leg & {
   runs: { answer: number | null; ms: number }[];
 };
 
-const seats = [0, 1, 2];
 const maxOdds = 9;
 
 /** Correctness beats speed. Only other correct runners can cost you points. */
-export function legPoints(q: RaceQuestion): number[] {
+function legRanks(q: RaceQuestion) {
   const times = q.runs.map((r) => (r.answer === q.answer ? r.ms : Infinity));
-  return times.map((t) => (Number.isFinite(t) ? 5 - times.filter((other) => other < t).length : 0));
+  return times.map((t) => (Number.isFinite(t) ? 1 + times.filter((other) => other < t).length : 0));
+}
+
+// Sixth place still earns a point for a correct answer. Form shows the actual rank.
+const pointsFor = (rank: number) => (rank ? Math.max(1, 6 - rank) : 0);
+export function legPoints(q: RaceQuestion): number[] {
+  return legRanks(q).map(pointsFor);
 }
 
 type Result = RaceQuestion & { points: number[] };
@@ -39,9 +44,9 @@ function isChallenge(q: Leg) {
 function sameBand(q: Leg, leg: Leg) {
   return q.type === leg.type && isChallenge(q) === isChallenge(leg);
 }
-function price(history: Result[], legs: Leg[]) {
+function price(history: Result[], legs: Leg[], seats: number[]) {
   type State = { scores: number[]; weight: number };
-  let states: State[] = [{ scores: [0, 0, 0], weight: 1 }];
+  let states: State[] = [{ scores: seats.map(() => 0), weight: 1 }];
   let sampleSize = history.length;
   for (const leg of legs) {
     const group = history.filter((q) => sameBand(q, leg));
@@ -72,23 +77,28 @@ function price(history: Result[], legs: Leg[]) {
     }
     // Scale the forecast to the sparsest observed leg, add one solo win per runner.
     // A tie on the selected runner already returns its stake.
-    const gross = ((total - refund) * sampleSize + 3 * total) / (solo * sampleSize + total);
+    const gross = ((total - refund) * sampleSize + seats.length * total) / (solo * sampleSize + total);
     return Math.min(maxOdds, Math.max(1.1, Math.round(gross * 10) / 10));
   });
 }
 
 /** History is chronological. Only the public type and difficulty of each scheduled leg are consulted. */
-export function form(history: RaceQuestion[], legs: Leg[]) {
+export function form(history: RaceQuestion[], legs: Leg[], count = 3) {
+  const seats = Array.from({ length: count }, (_, i) => i);
   const rows = history
     .filter((q) => !('pool' in q) || q.pool === 'history')
-    .map((q) => ({ ...q, points: legPoints(q) }));
+    .filter((q) => q.runs.length === count)
+    .map((q) => {
+      const ranks = legRanks(q);
+      return { ...q, ranks, points: ranks.map(pointsFor) };
+    });
   const types = [...new Set(rows.map((q) => q.type))].sort((a, b) => a - b);
   const relevant = rows.filter((q) => legs.some((leg) => sameBand(q, leg)));
-  const odds = price(relevant, legs);
+  const odds = price(relevant, legs, seats);
   return seats.map((seat) => ({
     odds: odds[seat],
     ...summary(relevant, seat),
-    recent: relevant.slice(-5).map((r) => (r.points[seat] ? 6 - r.points[seat] : 0)),
+    recent: relevant.slice(-5).map((r) => r.ranks[seat]),
     categories: types.map((type) => {
       const group = rows.filter((q) => q.type === type);
       return {
@@ -100,12 +110,18 @@ export function form(history: RaceQuestion[], legs: Leg[]) {
   }));
 }
 
-export function derbyDelta(winners: number[], pick: number, stake: number, odds: number) {
+export function derbyDelta(winners: number[], pick: number, stake: number, odds: number, count = 3) {
   if (!Number.isFinite(odds) || !Number.isInteger(odds * 10) || odds < 1.1 || odds > maxOdds)
     throw new RangeError('Invalid derby odds');
-  if (!winners.every((i) => seats.includes(i)) || new Set(winners).size !== winners.length)
+  if (
+    !Number.isInteger(count) ||
+    count < 3 ||
+    count > 6 ||
+    !winners.every((i) => Number.isInteger(i) && i >= 0 && i < count) ||
+    new Set(winners).size !== winners.length
+  )
     throw new RangeError('Invalid derby winners');
-  const net = raceDelta(winners, pick, stake);
+  const net = raceDelta(winners, pick, stake, count);
   return net > 0 ? (stake / 10) * (odds * 10 - 10) : net;
 }
 

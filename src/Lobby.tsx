@@ -1,4 +1,4 @@
-import {hedraEnabled} from './hedraGames';
+import { hedraEnabled } from './hedraGames';
 import { botIcon, flaskIcon, Frame, pixels, sparkle, sprite, spyIcon } from './CasinoArt';
 import { specials, isArcade, games, gameFor, type GameId } from './games';
 import './lobby.css';
@@ -367,9 +367,13 @@ function Help({ zh }: { zh: boolean }) {
           ? '默认盲选，每局打乱座位和代号，开局前可切明牌。只有 AI 赛马可根据战绩猜模型，猜中加 5 筹码，猜错或跳过不扣。其他桌在终局揭晓身份。'
           : 'Blind play shuffles seats and aliases. Switch to Open before the deal. Only AI Derby lets you guess the model from past results. A hit earns 5 chips. A miss or skip is free. Other tables reveal identities at the finish.'}
       </p>
-      {hedraEnabled && <p>{zh
-        ? '在 Hedra 桌点「选模型」，取消勾选一位，再选替补。确认阵容后可切换盲选或明牌。选模型免费，开局后锁定阵容。'
-        : 'Choose Models at a Hedra table. Deselect a player and pick a replacement, then apply the lineup. Selection is free. The lineup locks at the start.'}</p>}
+      {hedraEnabled && (
+        <p>
+          {zh
+            ? '在 Hedra 桌点「选模型」，最多选 6 款模型。参赛模型越多，付费请求越多。选模型免费，开局后锁定阵容。'
+            : 'Choose Models at a Hedra table. Select up to six models. Larger fields make more paid requests. Selection is free. The lineup locks at the start.'}
+        </p>
+      )}
       <p>
         {zh
           ? '模型对决先看原题战绩，再押改题后谁答对更多。平局退注。选择「至少赢 2 题」后，必须净胜至少 2 题才能赢得双倍收益。'
@@ -377,8 +381,8 @@ function Help({ zh }: { zh: boolean }) {
       </p>
       <p>
         {zh
-          ? '难倒 AI 里，同一个模型挑战两道题。押哪道题修改后答对次数下滑更多，先赢两手者胜。每场可偷看一次。'
-          : 'In Trap the AI, predict which edit causes a bigger drop in correct answers for one model. First to two wins. You can peek once per match.'}
+          ? '难倒 AI 里，所有参赛模型都挑战两道题。押哪道题修改后总答对次数下滑更多，先赢两手者胜。每场可偷看一次。'
+          : 'In Trap the AI, predict which edit causes a bigger drop in correct answers across the lineup. First to two wins. You can peek once per match.'}
       </p>
       <p>
         {zh
@@ -387,13 +391,13 @@ function Help({ zh }: { zh: boolean }) {
       </p>
       <p>
         {zh
-          ? '21 点押冠军：看三款模型的起手牌，选一家押它赢。独赢净赚两倍，押中并列冠军或全部爆牌时退回筹码。'
-          : 'Blackjack, Pick the Champ. Study three opening hands and prior results, then back a model. A solo win pays 2 to 1. A shared win for your pick or all seats busting returns your stake.'}
+          ? '21 点押冠军：看各家的起手牌，选一家押它赢。每赢过一名对手净赚一份下注，须独赢，押中并列冠军或全部爆牌时退回筹码。'
+          : 'Blackjack, Pick the Champ. Study the opening hands, then back a model. A solo win earns one stake per rival. A shared win for your pick or all seats busting returns your stake.'}
       </p>
       <p>
         {zh
-          ? '德州扑克：亲自上桌对战三位对手，或押哪一家净收益最高。'
-          : 'Play Texas Hold’em against three opponents or pick the top earner.'}
+          ? '德州扑克：亲自上桌对战最多六位对手，或押哪一家净收益最高。'
+          : 'Play Texas Hold’em against up to six opponents or pick the top earner.'}
       </p>
       <p>
         {zh
@@ -712,7 +716,15 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
 
       {panel === 'arena' && (
         <Sheet title={zh ? '模型擂台' : 'Model Arena'} close={zh ? '关闭' : 'Close'} onClose={() => setPanel(null)}>
-          <p className="mode-invite">{hedraEnabled?(zh?'Hedra 实时对决 · 可切换免费演示':'Hedra live · Free demos available'):(zh ? '经典评测桌 · 模拟数据' : 'Classic challenges · demo data')}</p>
+          <p className="mode-invite">
+            {hedraEnabled
+              ? zh
+                ? 'Hedra 实时对决 · 可切换免费演示'
+                : 'Hedra live · Free demos available'
+              : zh
+                ? '经典评测桌 · 模拟数据'
+                : 'Classic challenges · demo data'}
+          </p>
           <div className="mode-choice legacy-games">
             {tables.map((t, i) => (
               <a key={t.mode} href={'#table/' + t.mode}>
@@ -753,18 +765,18 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
                   : choice === 'blackjack'
                     ? zh
                       ? '与 AI 共用庄家，比谁赢得多'
-                      : 'Take on an AI at the same dealer’s table.'
+                      : 'Play against AI at the same dealer’s table.'
                     : choice === 'dice'
                       ? zh
-                        ? '和三位 AI 轮流叫骰，抓住虚张声势的对手'
-                        : 'Bid or challenge three AI opponents.'
+                        ? '和 AI 轮流叫骰，抓住虚张声势的对手'
+                        : 'Bid or challenge AI opponents.'
                       : choice === 'flower'
                         ? zh
-                          ? '与三位 AI 闷牌、加注、比牌'
-                          : 'Play blind, raise or duel three AI opponents.'
+                          ? '与 AI 闷牌、加注、比牌'
+                          : 'Play blind, raise or duel AI opponents.'
                         : zh
-                          ? '和三位 AI 对战，赢下底池'
-                          : 'Take the pot against three AI opponents.'}
+                          ? '和 AI 对战，赢下底池'
+                          : 'Take the pot against AI opponents.'}
               </small>
             </a>
             <a href={'#table/' + choice + '/champ'}>
@@ -780,8 +792,8 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
                     ? '押哪款模型能最先带着钻石撤离。'
                     : 'Pick the first model to escape with the diamond.'
                   : zh
-                    ? '押一款模型，观看三方对决。'
-                    : 'Back one of three models and watch them compete.'}
+                    ? '押一款模型，观看同桌对决。'
+                    : 'Back a model and watch them compete.'}
               </small>
             </a>
           </div>

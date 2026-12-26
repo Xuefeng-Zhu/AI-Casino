@@ -31,7 +31,16 @@ export type Club = {
 };
 export const potOf = (g: Club) => g.paid.reduce((a, b) => a + b, 0);
 export function createClub(kind: Kind, seats: number, seed: number, start = 0, limit = 97): Club {
-  if (![3, 4].includes(seats) || start < 0 || start >= seats || limit < 10) throw Error('Table settings');
+  if (
+    !Number.isInteger(seats) ||
+    seats < 3 ||
+    seats > 7 ||
+    !Number.isInteger(start) ||
+    start < 0 ||
+    start >= seats ||
+    limit < 10
+  )
+    throw Error('Table settings');
   const active = Array.from({ length: seats }, (_, i) => i);
   const g: Club = {
     kind,

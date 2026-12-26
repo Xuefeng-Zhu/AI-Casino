@@ -1,12 +1,14 @@
-import { recordLiveMatch } from './liveStats';
+import { podium, recordLiveMatch } from './liveStats';
 import { HallLink } from './HallLink';
 import { useState } from 'react';
 import { Shuffle, Trophy, Eye } from 'lucide-react';
 import { useQuiz, type QuizAnswer } from './HedraQuiz';
-import { ModelPicker, useEntrants } from './ModelPicker';
+import { ModelPicker, useLineup } from './ModelPicker';
 import { challenges, type Lang, type Challenge, type Text } from './lab';
 import { usePurse, type Mode, type Ticket } from './parlor';
-import { shuffle } from './identityRules';
+import { top } from './arcadeRules';
+import { resolveLineup } from './hedraRoster';
+import { shuffle, validAssignment, type Assignment } from './identityRules';
 import { useIdentity, IdentityBar, IdentityReveal } from './identity';
 import { Portrait, colors } from './CasinoArt';
 import { label } from './arcadeKit';
@@ -14,64 +16,194 @@ import './arcade.css';
 import './hedraArena.css';
 
 type Props = { mode: Mode; lang: Lang; toggle: () => void; title: Text; demo: () => void };
-type Entry = { card: Challenge; seat: number };
+
 function draw(mode: Mode) {
-  const [a, b] = shuffle(challenges);
   return {
     key: mode + '-hedra-' + crypto.randomUUID(),
-    entries: [{ card: a, seat: 0 }, mode === 'trap' ? { card: b, seat: 0 } : { card: a, seat: 1 }],
+    cards: shuffle(challenges).slice(0, mode === 'trap' ? 2 : 1),
   };
 }
-function scores(entries: Entry[], answers: QuizAnswer[], side: 0 | 1) {
-  return entries.map(({ seat, card }) => {
-    const rows = answers.filter((r) => r.seat === seat && r.id === card.id);
-    return { rows, hits: rows.filter((r) => r.move === card.truth[side]).length };
+export function arenaTasks(
+  cards: Challenge[],
+  models: { id: string }[],
+  side: 'original' | 'modified',
+  trials: number,
+) {
+  return Array.from({ length: trials }, () =>
+    cards.flatMap((card) =>
+      models.map((model, seat) => ({
+        id: card.id,
+        seat,
+        modelId: model.id,
+        side,
+      })),
+    ),
+  ).flat();
+}
+// In Trap both edits face the entire field. Otherwise one question is shared
+// and each model competes on its own score.
+export function arenaScores(cards: Challenge[], count: number, answers: QuizAnswer[], side: 0 | 1) {
+  const trap = cards.length === 2;
+  return Array.from({ length: trap ? 2 : count }, (_, i) => {
+    const card = cards[trap ? i : 0];
+    const rows = answers.filter((r) => r.id === card.id && (trap || r.seat === i));
+    return { card, rows, hits: rows.filter((r) => r.move === card.truth[side]).length };
   });
 }
+function leaders(mode: Mode, before: number[], after: number[]) {
+  return top(after.map((n, i) => (mode === 'trap' ? before[i] - n : n)));
+}
 export function compareArena(mode: Mode, before: number[], after: number[]) {
-  const points = after.map((n, i) => (mode === 'trap' ? before[i] - n : n));
-  return points[0] === points[1] ? null : points[0] > points[1] ? (0 as const) : (1 as const);
+  const winners = leaders(mode, before, after);
+  return winners.length === 1 ? winners[0] : null;
+}
+// A betting slip has two sides. The pick faces the best of all other
+// contenders. Only a draw for first returns the stake.
+export function arenaBet(results: number[], pick: number) {
+  const best = Math.max(...results.filter((_, i) => i !== pick));
+  const gap = results[pick] - best;
+  return {
+    winner: gap === 0 ? null : gap > 0 ? (0 as const) : (1 as const),
+    margin: Math.abs(gap),
+    rivals: results.flatMap((n, i) => (i !== pick && n === best ? [i] : [])),
+  };
 }
 
+// Only completed, user-funded stages are resumable. Never issue a request
+// on reload. Reconstruct prompts and model names from the shipped catalogs.
+type Stage = {
+  key: string;
+  ids: string[];
+  models: string[];
+  assignment: Assignment;
+  trials: number;
+  original: QuizAnswer[];
+  modified: QuizAnswer[];
+  match: number[];
+  peekUsed: boolean;
+};
+const stageKey = (mode: Mode) => 'casino:hedra-arena:1:' + mode;
+export function restoreArena(mode: Mode, history: Ticket[]) {
+  try {
+    const s: Stage = JSON.parse(sessionStorage.getItem(stageKey(mode)) ?? 'null');
+    const trap = mode === 'trap';
+    if (
+      !s ||
+      !s.key.startsWith(mode + '-hedra-') ||
+      history.some((t) => t.id === s.key) ||
+      ![3, 5].includes(s.trials) ||
+      s.ids.length !== (trap ? 2 : 1) ||
+      new Set(s.ids).size !== s.ids.length ||
+      typeof s.peekUsed !== 'boolean' ||
+      !Array.isArray(s.match) ||
+      s.match.length !== 2 ||
+      !s.match.every((n) => n === 0 || (trap && n === 1))
+    )
+      return;
+    const models = resolveLineup(s.models, undefined, trap ? 1 : 2);
+    if (!models || !validAssignment(s.assignment, models.length)) return;
+    const cards = s.ids.map((id) => challenges.find((c) => c.id === id)!);
+    if (!cards.every(Boolean)) return;
+    const complete = (rows: QuizAnswer[], side: 'original' | 'modified', n: number) => {
+      const tasks = arenaTasks(cards, models, side, n);
+      return (
+        Array.isArray(rows) &&
+        rows.length === tasks.length &&
+        tasks.every((task, i) => {
+          const r = rows[i];
+          return (
+            r &&
+            r.id === task.id &&
+            r.seat === task.seat &&
+            r.model === task.modelId &&
+            Number.isSafeInteger(r.ms) &&
+            r.ms > 0 &&
+            cards.some((c) => c.id === r.id && c.options.includes(r.move))
+          );
+        })
+      );
+    };
+    if (
+      !complete(s.original, 'original', s.trials) ||
+      !complete(s.modified, 'modified', s.modified.length && trap && s.peekUsed ? 1 : 0)
+    )
+      return;
+    return { ...s, models, round: { cards, key: s.key } };
+  } catch {
+    return;
+  }
+}
+function saveStage(mode: Mode, stage?: Stage) {
+  try {
+    if (stage) sessionStorage.setItem(stageKey(mode), JSON.stringify(stage));
+    else sessionStorage.removeItem(stageKey(mode));
+  } catch {
+    /* Play is still available without tab storage. */
+  }
+}
 export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
   const zh = lang === 'zh',
     t = (en: string, cn: string) => (zh ? cn : en);
-  const { chips, settle, refill } = usePurse();
-  const [round, setRound] = useState(() => draw(mode));
-  const { entries, key } = round;
-  const [trials, count] = useState(3);
-  const [original, record] = useState<QuizAnswer[]>([]);
-  const [modified, reveal] = useState<QuizAnswer[]>([]);
+  const { chips, settle, refill, history } = usePurse();
+  const [saved, forget] = useState(() => restoreArena(mode, history));
+  const [round, setRound] = useState(() => saved?.round ?? draw(mode));
+  const { cards, key } = round;
+  const [trials, count] = useState(saved?.trials ?? 3);
+  const [original, record] = useState<QuizAnswer[]>(saved?.original ?? []);
+  const [modified, reveal] = useState<QuizAnswer[]>(saved?.modified ?? []);
   const [ticket, show] = useState<Ticket>();
-  const [pick, choose] = useState<0 | 1>();
+  const [pick, choose] = useState<number>();
   const [amount, wager] = useState(10);
   const [bold, boost] = useState(false);
-  const [match, score] = useState([0, 0]);
-  const [peek, look] = useState(false);
-  const [peekUsed, spend] = useState(false);
+  const [match, score] = useState(saved?.match ?? [0, 0]);
+  const [peekUsed, spend] = useState(saved?.peekUsed ?? false);
   const trap = mode === 'trap';
-  const [models, setModels] = useEntrants('arena-' + mode, trap ? 1 : 2);
-  const names = entries.map((e) => models[e.seat].name);
-  const mask = useIdentity(key, trap ? [names[0]] : names, lang, { single: trap, pick: trap ? 0 : pick });
+  const min = trap ? 1 : 2;
+  const [lineup, setModels] = useLineup('arena-' + mode, 3, undefined, min);
+  const models = saved?.models ?? lineup;
+  const size = models.length;
+  const names = models.map((m) => m.name);
+  const mask = useIdentity(key, names, lang, { pick: trap ? null : pick, assignment: saved?.assignment });
   const order = trap ? [0, 1] : mask.order;
   const quiz = useQuiz('arena', zh);
   const stake = chips < amount ? 10 : amount;
-  const before = scores(entries, original, 0),
-    after = scores(entries, modified, 1);
+  const before = arenaScores(cards, size, original, 0);
+  const after = arenaScores(cards, size, modified, 1);
   const ready = !!original.length;
   const done = !!ticket;
+  const winners = done
+    ? leaders(
+        mode,
+        before.map((r) => r.hits),
+        after.map((r) => r.hits),
+      )
+    : [];
   const isOver = match.some((n) => n >= 2);
-  const tasks = (side: 'original' | 'modified', n = trials) =>
-    Array.from({ length: n }, () =>
-      entries.map((e) => ({ side, id: e.card.id, seat: e.seat, modelId: models[e.seat].id })),
-    ).flat();
+  const attempts = trials * (trap ? size : 1);
+  const perTrial = cards.length * size;
+  const calls = perTrial * trials;
+  const tasks = (side: 'original' | 'modified', n = trials) => arenaTasks(cards, models, side, n);
+  function checkpoint(first: QuizAnswer[], peek: QuizAnswer[] = []) {
+    saveStage(mode, {
+      key,
+      ids: cards.map((c) => c.id),
+      models: models.map((m) => m.id),
+      assignment: mask.assignment,
+      trials,
+      original: first,
+      modified: peek,
+      match,
+      peekUsed: peekUsed || peek.length > 0,
+    });
+  }
   function reset() {
+    forget(undefined);
+    saveStage(mode);
     setRound(draw(mode));
     record([]);
     reveal([]);
     show(undefined);
     choose(undefined);
-    look(false);
     if (isOver) {
       score([0, 0]);
       spend(false);
@@ -79,44 +211,45 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
   }
   function lock() {
     if (pick === undefined || !ready || done || chips < stake) return;
-    const remaining = tasks('modified', trials - modified.length / 2);
+    const remaining = tasks('modified', trials - modified.length / perTrial);
     quiz.begin(remaining, (rows) => {
       const all = [...modified, ...rows];
-      const results = scores(entries, all, 1).map((e) => e.hits);
-      const winner = compareArena(
-        mode,
-        before.map((e) => e.hits),
-        results,
-      );
-      const labels = entries.map(({ card }, i) => (trap ? card.title : label(names[i], names[i])));
-      const line = results.map((n, i) => before[i].hits + ' → ' + n).join('  /  ');
+      const results = arenaScores(cards, size, all, 1).map((e) => e.hits);
+      const prior = before.map((e) => e.hits);
+      const winners = leaders(mode, prior, results);
+      const bet = arenaBet(results, pick);
+      const trapWinner = trap ? compareArena(mode, prior, results) : null;
+      const opponent = bet.rivals.map((i) => names[i]).join(' / ');
+      const line = results.map((n, i) => prior[i] + ' → ' + n).join('  /  ');
       const slip = settle(
         {
           key,
           mode,
           title: label('Hedra · ' + title.en, 'Hedra · ' + title.zh),
-          left: labels[0],
-          right: labels[1],
-          winner,
-          prompt: entries[0].card.modified,
+          left: trap ? cards[0].title : label(names[pick], names[pick]),
+          right: trap ? cards[1].title : label(opponent, opponent),
+          winner: trap ? (trapWinner === null ? null : trapWinner === 0 ? 0 : 1) : bet.winner,
+          prompt: cards[0].modified,
           question: trap ? label('Larger drop', '下滑更多') : label('Higher score', '分数更高'),
           sampleIds: [],
           clue: label(names.join(' / '), names.join(' / ')),
           verdict: label(line, line),
-          ...(bold ? { margin: Math.abs(results[0] - results[1]) } : {}),
+          ...(!trap && { fieldSize: size }),
+          ...(bold && mode === 'showdown' && { margin: bet.margin }),
         },
-        pick,
+        trap && pick === 1 ? 1 : 0,
         stake,
       );
-      const resultsByModel = trap
-        ? [{ model: models[0].id, outcome: 'scored' as const, hits: results[0] + results[1], attempts: 2 * trials }]
-        : entries.map((e, i) => ({
-            model: models[e.seat].id,
-            outcome: winner === null ? ('tie' as const) : winner === i ? ('win' as const) : ('loss' as const),
-            hits: results[i],
-            attempts: trials,
-          }));
+      const resultsByModel = models.map((m, seat) => ({
+        model: m.id,
+        outcome: trap ? ('scored' as const) : podium(seat, winners),
+        hits: trap
+          ? all.filter((r) => r.seat === seat && cards.find((c) => c.id === r.id)?.truth[1] === r.move).length
+          : results[seat],
+        attempts: cards.length * trials,
+      }));
       recordLiveMatch({ id: key, game: mode, mode: 'pick', results: resultsByModel });
+      saveStage(mode);
       reveal(all);
       show(slip);
       if (trap && slip.delta) score((m) => [m[0] + Number(slip.delta > 0), m[1] + Number(slip.delta < 0)]);
@@ -136,6 +269,7 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
           {!ready && !quiz.busy && !match.some(Boolean) && (
             <ModelPicker
               game={mode}
+              min={min}
               zh={zh}
               models={models}
               onChange={(m) => {
@@ -160,75 +294,95 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
           <p>
             {trap
               ? t(
-                  'One model, two edits. Compare the drop from its original score.',
-                  '同一模型挑战两道题。比较改题前后答对次数的降幅。',
+                  `${size} ${size === 1 ? 'model answers' : 'models answer'} both questions. Pick the edit that costs the most correct answers in total.`,
+                  `${size} 位模型各答两道题。押哪次改题让全组答对的总次数下降更多。`,
                 )
               : t(
-                  'Both models face the same question. Bet on the changed version.',
-                  '两个模型回答同一道题。先看原题成绩，再押改题后的赢家。',
+                  `${size} models face one question. Bet on who gets the most right after the edit.`,
+                  `${size} 位模型回答同一道题。先看原题成绩，再押改题后的赢家。`,
                 )}
           </p>
         </div>
         <div className="ac-panel">
           <div inert={quiz.busy} className="ha-field">
             {!ready && !done && <IdentityBar mask={mask} onChange={() => choose(undefined)} />}
-            {trap && <strong>{done ? names[0] : mask.name(0)}</strong>}
             {!trap && (
               <details open className="ha-question">
                 <summary>
-                  {entries[0].card.title[lang]} · {entries[0].card.change[lang]}
+                  {cards[0].title[lang]} · {cards[0].change[lang]}
                 </summary>
-                <p>{entries[0].card.modified[lang]}</p>
+                <p>{cards[0].modified[lang]}</p>
               </details>
             )}
-            <div className="ha-sides">
+            <div className="ha-sides" data-count={order.length}>
               {order.map((i) => {
-                const { card } = entries[i],
-                  color = mask.color(trap ? 0 : i);
+                const { card } = before[i];
+                const color = trap ? i : mask.color(i);
+                const seats = trap ? mask.order : [i];
                 return (
                   <section key={i}>
                     <button
                       disabled={!ready || done}
                       className="ha-fighter"
                       aria-pressed={pick === i}
-                      onClick={() => choose(i as 0 | 1)}
+                      onClick={() => choose(i)}
                     >
                       <Portrait seat={color} />
                       <b style={{ color: colors[color] }}>{trap ? card.title[lang] : done ? names[i] : mask.name(i)}</b>
                       {trap && <span>{card.change[lang]}</span>}
                       <span>
-                        {t('Before', '原题')} · {ready ? before[i].hits + '/' + trials : '—'}
+                        {t('Before', '原题')} · {ready ? before[i].hits + '/' + attempts : '—'}
                       </span>
-                      <div className="ha-tiles">
-                        {Array.from({ length: trials }, (_, j) => {
-                          const move = after[i].rows[j]?.move;
-                          return (
-                            <span key={j} data-hit={move ? move === card.truth[1] : undefined}>
-                              {move ?? '?'}
+
+                      {seats.map((seat) => {
+                        const rows = after[i].rows.filter((r) => r.seat === seat);
+                        return (
+                          <span className="ha-line" key={seat}>
+                            {trap && (
+                              <b style={{ color: colors[mask.color(seat)] }}>
+                                {done ? models[seat].short : mask.name(seat)}
+                              </b>
+                            )}
+                            <span className="ha-tiles">
+                              {Array.from({ length: trials }, (_, j) => {
+                                const move = rows[j]?.move;
+                                return (
+                                  <span key={j} data-hit={move ? move === card.truth[1] : undefined}>
+                                    {move ?? '?'}
+                                  </span>
+                                );
+                              })}
                             </span>
-                          );
-                        })}
-                      </div>
+                          </span>
+                        );
+                      })}
                       {done && (
                         <strong>
-                          {t('After', '改题后')} · {after[i].hits}/{trials} {ticket?.hand.winner === i && '★'}
+                          {t('After', '改题后')} · {after[i].hits}/{attempts} {winners.includes(i) && '★'}
                         </strong>
                       )}
                     </button>
                     <details>
                       <summary>{t('Question & results', '题面与作答')}</summary>
-                      <p>{card.original[lang]}</p>
-                      {ready && (
-                        <p>
-                          {before[i].rows.map((r) => r.move).join(' · ')}　✓ {card.truth[0]}
-                        </p>
-                      )}
-                      <p>{card.modified[lang]}</p>
-                      {done && (
-                        <p>
-                          {after[i].rows.map((r) => r.move).join(' · ')}　✓ {card.truth[1]}
-                        </p>
-                      )}
+                      {(['original', 'modified'] as const).map((part, j) => (
+                        <div key={part}>
+                          <p>{card[part][lang]}</p>
+                          {(j === 0 ? ready : done) && (
+                            <>
+                              <p>✓ {card.truth[j]}</p>
+                              {seats.map((seat) => (
+                                <p key={seat}>
+                                  {trap && <b>{done ? models[seat].short : mask.name(seat)} · </b>}
+                                  {(j === 0 ? before : after)[i].rows
+                                    .filter((r) => r.seat === seat)
+                                    .map((r) => r.move)
+                                    .join(' · ')}
+                                </p>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      ))}
                     </details>
                   </section>
                 );
@@ -243,9 +397,11 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                   zh={zh}
                   model={
                     trap
-                      ? models[0].id
-                      : ticket?.hand.winner != null
-                        ? models[entries[ticket.hand.winner].seat].id
+                      ? size === 1
+                        ? models[0].id
+                        : undefined
+                      : winners.length === 1
+                        ? models[winners[0]].id
                         : undefined
                   }
                 />
@@ -278,13 +434,21 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                       {n} {t('trials', '次')}
                     </button>
                   ))}
-                  <button className="ac-go" onClick={() => quiz.begin(tasks('original'), record)}>
+                  <button
+                    className="ac-go"
+                    onClick={() =>
+                      quiz.begin(tasks('original'), (answers) => {
+                        checkpoint(answers);
+                        record(answers);
+                      })
+                    }
+                  >
                     {t('Run originals · Paid', '原题实测 · 付费')} ▸
                   </button>
                 </div>
                 <small>
                   {t('Prepaid Hedra credit. Each stage uses ', '消耗 Hedra 预付额度。原题与改题两阶段各 ')}
-                  {trials * 2}
+                  {calls}
                   {t(' calls. Retries also cost credit.', ' 次调用。重试也计费。')}
                 </small>
               </>
@@ -294,14 +458,14 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                   <button
                     onClick={() =>
                       quiz.begin(tasks('modified', 1), (answers) => {
+                        checkpoint(original, answers);
                         reveal(answers);
-                        look(true);
                         spend(true);
                       })
                     }
                   >
                     <Eye />
-                    {t('Peek · 2 paid calls', '偷看首答 · 付费 2 次')}
+                    {t(`Peek · ${perTrial} paid calls`, `偷看首答 · 付费 ${perTrial} 次`)}
                   </button>
                 )}
                 {mode === 'showdown' && (
@@ -310,6 +474,7 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                   </button>
                 )}
                 <div className="ac-row ac-bet">
+                  <button onClick={reset}>{t('Discard hand', '放弃本局')}</button>
                   {[10, 25, 50].map((n) => (
                     <button key={n} disabled={n > chips} aria-pressed={stake === n} onClick={() => wager(n)}>
                       {n}
@@ -320,8 +485,13 @@ export function HedraArena({ mode, lang, toggle, title, demo }: Props) {
                   </button>
                 </div>
                 <small>
-                  {2 * trials - (peek ? 2 : 0)} {t('paid calls', '次付费调用')} ·{' '}
-                  {bold ? t('Ties and smaller margins lose', '平局或分差不足均输') : t('Ties refund', '平局退回')}
+                  {calls - modified.length} {t('paid calls', '次付费调用')} · {t('Net win', '押中净赚')} +
+                  {stake * (trap ? 1 : size - 1) * (bold ? 2 : 1)} ◉ ·{' '}
+                  {bold
+                    ? t('Ties and smaller margins lose', '平局或分差不足均输')
+                    : trap
+                      ? t('Ties refund', '平局退回')
+                      : t('Tied winners refund', '押中并列第一退回')}
                 </small>
               </>
             ))}

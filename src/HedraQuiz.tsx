@@ -15,10 +15,12 @@ export async function runQuiz(
   ask = requestMove,
 ) {
   const { tasks, done, tools } = job;
-  for (let i = 0; i < tasks.length; i += 3) {
+  // Keep each seat to one outstanding call and respect the table's four-request ceiling.
+  const width = Math.min(4, new Set(tasks.map((t) => t.seat)).size);
+  for (let i = 0; i < tasks.length; i += width) {
     signal.throwIfAborted();
     const batch = await Promise.allSettled(
-      tasks.slice(i, i + 3).map(async ({ id, seat, lookup, side, modelId }, j) => {
+      tasks.slice(i, i + width).map(async ({ id, seat, lookup, side, modelId }, j) => {
         const index = i + j;
         if (done.has(index)) return;
         if (lookup && !tools.has(index)) {
@@ -44,10 +46,53 @@ export async function runQuiz(
   return tasks.map((_, index) => done.get(index)!);
 }
 
+// Reserve a slot before starting a call. Count from completion (slightly
+// conservative) so network latency cannot put the next batch over 60/min.
+// Other tabs/tables can still use the server's allowance. A server rejection
+// is surfaced like any other failure and never causes an automatic retry.
+export function quizWindow(ask: typeof requestMove) {
+  const key = 'casino:quiz:completed:1';
+  let times: number[] = [];
+  let active = 0;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    if (Array.isArray(saved)) times = saved.filter((t) => Number.isSafeInteger(t) && t <= Date.now()).slice(-60);
+  } catch {
+    /* Optional tab storage. */
+  }
+  return (waiting: (seconds: number) => void): typeof requestMove =>
+    async (...args) => {
+      const signal = args[3];
+      for (;;) {
+        signal?.throwIfAborted();
+        const now = Date.now();
+        times = times.filter((t) => t + 60001 > now);
+        if (times.length + active < 60) break;
+        const delay = Math.max(1, times[0] + 60001 - now);
+        waiting(Math.ceil(delay / 1000));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(1000, delay)));
+      }
+      active++;
+      waiting(0);
+      try {
+        return await ask(...args);
+      } finally {
+        active--;
+        times.push(Date.now());
+        try {
+          sessionStorage.setItem(key, JSON.stringify(times));
+        } catch {
+          /* Memory-only if storage is unavailable. */
+        }
+      }
+    };
+}
+const queuedAsk = quizWindow(requestMove);
 type Pending = QuizJob & { finish: (results: QuizAnswer[]) => void };
 export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
   const [job, setJob] = useState<Pending>();
   const [progress, update] = useState(0);
+  const [wait, countdown] = useState(0);
   const [error, fail] = useState<unknown>();
   const active = useRef<AbortController | null>(null);
   const stop = () => {
@@ -60,6 +105,7 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
     setJob(undefined);
     fail(undefined);
     update(0);
+    countdown(0);
   }
   async function execute(batch: Pending) {
     if (active.current) return;
@@ -67,9 +113,17 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
     active.current = controller;
     fail(undefined);
     try {
-      const result = await runQuiz(game, batch, controller.signal, (n) => {
-        if (!controller.signal.aborted) update(n);
-      });
+      const result = await runQuiz(
+        game,
+        batch,
+        controller.signal,
+        (n) => {
+          if (!controller.signal.aborted) update(n);
+        },
+        queuedAsk((n) => {
+          if (!controller.signal.aborted) countdown(n);
+        }),
+      );
       if (controller.signal.aborted) return;
       batch.finish(result);
       cancel();
@@ -89,7 +143,16 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
   const panel = job && (
     <div className="ac-row hq-status" role="status">
       <span>
-        Hedra · {progress}/{total} {error ? hedraError(error, zh) : zh ? '正在答题…' : 'Answering…'}
+        Hedra · {progress}/{total}{' '}
+        {error
+          ? hedraError(error, zh)
+          : wait
+            ? zh
+              ? `每分钟限 60 次 · ${wait} 秒后继续`
+              : `60 calls/min · resuming in ${wait}s`
+            : zh
+              ? '正在答题…'
+              : 'Answering…'}
       </span>
       {!!error && <button onClick={() => execute(job)}>{zh ? '仅重试缺失回答 · 付费' : 'Retry missing · Paid'}</button>}
       <button onClick={cancel}>{zh ? '取消 · 不扣筹码' : 'Cancel · No chips'}</button>

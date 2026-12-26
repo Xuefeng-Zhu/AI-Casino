@@ -16,6 +16,8 @@ const suits = [
   { dark: '#136273', base: '#0fc0b1', light: '#65fbe0', glint: '#ddfff2', eyes: '#65fff6' },
   { dark: '#9d4a18', base: '#f79c1b', light: '#ffda49', glint: '#fff7b4', eyes: '#ffea78' },
   { dark: '#5723a2', base: '#b837ed', light: '#ee88ff', glint: '#fff1ff', eyes: '#48ffff' },
+  { dark: '#226633', base: '#65bd4b', light: '#aafb79', glint: '#eeffd2', eyes: '#caff99' },
+  { dark: '#8e2857', base: '#f251a2', light: '#ffa6ce', glint: '#fff0f6', eyes: '#ffbddc' },
 ];
 type Suit = (typeof suits)[number];
 
@@ -164,7 +166,7 @@ function Sentry({ frozen }: { frozen: boolean }) {
 
 export function VaultActor({ seat, selected, moving, cloaked, frozen, carrying, facingLeft }: ActorProps) {
   const s = suits[typeof seat === 'number' ? seat : 3] ?? suits[3];
-  const cat = seat === 1;
+  const cat = seat === 1 || seat === 4;
   return (
     <svg
       aria-hidden="true"
@@ -189,7 +191,7 @@ export function VaultActor({ seat, selected, moving, cloaked, frozen, carrying, 
             <>
               <Runner s={s} cat={cat} />
               <Mask s={s} cat={cat} />
-              {seat === 0 ? <Cavalier /> : cat ? <Cat /> : seat === 2 ? <Aviator /> : <Beanie />}
+              {seat === 0 ? <Cavalier /> : cat ? <Cat /> : seat === 2 || seat === 5 ? <Aviator /> : <Beanie />}
             </>
           )}
         </g>

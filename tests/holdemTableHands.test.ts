@@ -243,3 +243,124 @@ describe('Same Hold’em table', () => {
     }
   });
 });
+
+describe('Variable Hedra lineups', () => {
+  for (const watch of [true, false]) {
+    it.each([4, 5, 6])(
+      `keeps %i models in ${watch ? 'Pick' : 'Play'} through showdown, settlement and continuation`,
+      (n) => {
+        const roster = hedraModels.slice(0, n);
+        const mapping = assign(n, true, false, () => 0.37);
+        const profiles = watch ? mapping.order : [0, ...mapping.order.map((p) => p + 1)];
+        const names = profiles.map((p) => (!watch && !p ? 'You' : roster[p - (watch ? 0 : 1)].short));
+        let run = dealHedra(
+          { ...fresh(), button: names.length - 3, pick: watch ? n - 1 : undefined, assignment: mapping },
+          1000,
+          names,
+          profiles,
+          watch ? 20 : undefined,
+          roster,
+        );
+        const seen = new Set<number>();
+        expect(run.game!.actor).toBe(0);
+        expect(restoreHand(run, !watch)).toBeUndefined();
+        expect(restoreHand({ ...run, entrants: roster.slice(1) }, watch)).toBeUndefined();
+        expect(restoreHand({ ...run, assignment }, watch)).toBeUndefined();
+        if (watch) {
+          expect(() => advance(run, 'call')).toThrow();
+          expect(() => holdemPrompt({ ...holdemView(run.game!), watch: false })).toThrow();
+        } else {
+          expect(() => holdemPrompt(holdemView(run.game!))).toThrow();
+        }
+        while (run.game!.actor >= 0) {
+          const g = run.game!;
+          const options = legal(g);
+          const action = options.call ? 'call' : 'check';
+          if (!watch && !g.actor) {
+            run = advance(run, action);
+          } else {
+            const model = holdemModel(run);
+            seen.add(model);
+            expect(g.seats[g.actor].name).toEqual(roster[model].short);
+            const state = holdemView(g);
+            const prompt = holdemPrompt(state);
+            expect(prompt.data).toMatchObject({ ...options, actor: g.actor, hole: g.seats[g.actor].hole });
+            expect(prompt.data.seats).toHaveLength(names.length);
+            expect(prompt.data.seats.every((s) => !('hole' in s))).toBe(true);
+            run = move(run, action);
+          }
+          run = restore(run, watch);
+        }
+        expect(seen.size).toBe(n);
+        const settled = restore(settle(run), watch);
+        const stacks = settled.game!.seats.map((s) => s.stack);
+        expect(stacks.reduce((a, b) => a + b, 0)).toBe(200 * names.length);
+        const next = restore(prepareNextHand(settled), watch);
+        expect(next).toMatchObject({ assignment: mapping, profiles, stacks, handNo: 2, button: names.length - 2 });
+        expect(canContinue(settled, 1000)).toBe(true);
+        expect(next.pick).toBeUndefined();
+        const replay = dealHedra(
+          { ...next, pick: watch ? 0 : undefined },
+          1000,
+          names,
+          profiles,
+          watch ? 20 : undefined,
+        );
+        expect(restore(cancelHand(replay), watch)).toMatchObject({ stacks, profiles, handNo: 2 });
+      },
+    );
+  }
+
+  it.each([
+    [[200, 200, 200, 200, 200, 200], 5],
+    [[0, 300, 300, 0, 300, 300], 3],
+    [[0, 600, 0, 0, 0, 600], 1],
+  ] as const)('pays one stake per funded rival for opening stacks %j', (opening, multiplier) => {
+    const entrants = hedraModels.slice(0, 6);
+    const names = entrants.map((m) => m.short);
+    const profiles = names.map((_, i) => i);
+    const seed = { ...fresh(), button: opening.findIndex(Boolean), stacks: [...opening] };
+    const pick = opening.filter(Boolean).length === 2 ? 5 : opening[0] ? 2 : 4;
+    let run = dealHedra({ ...seed, pick }, 1000, names, profiles, 20, entrants);
+    expect(run.game!.log[1].seat).toBe(pick);
+    if (!opening[0]) {
+      expect(() => dealHedra({ ...seed, pick: 0 }, 1000, names, profiles, 20, entrants)).toThrow();
+    }
+    while (run.game!.actor !== -1) {
+      expect(holdemPrompt(holdemView(run.game!)).data.seats).toHaveLength(6);
+      run = move(run, 'fold');
+    }
+    expect(winningSeats(run.game!)).toEqual([pick]);
+    expect(settle(run).receipt?.delta).toBe(multiplier * 20);
+  });
+
+  it('settles a 1400-chip showdown against six opponents and prevents a seventh AI', () => {
+    const entrants = hedraModels.slice(0, 6);
+    const names = ['You', ...entrants.map((m) => m.short)];
+    const profiles = names.map((_, i) => i);
+    let run = dealHedra({ ...fresh(), button: 4 }, 1000, names, profiles, undefined, entrants);
+    const g = run.game!;
+    g.seats[0].hole = ['AS', 'AH'];
+    g.seats.slice(1).forEach((s, i) => {
+      const face = ['2', '3', 'J', 'Q', 'K', '10'][i];
+      s.hole = [face + 'C', face + 'H'];
+    });
+    g.deck = ['XX', '6S', '8D', '4D', 'XX', '7H', 'XX', 'AD'];
+    run = advance(run, 'allin');
+    while (run.game!.actor >= 0) run = move(run, 'call');
+    expect(run.game!.seats[0].stack).toBe(1400);
+    expect(settle(run).receipt?.delta).toBe(1200);
+    const seven = hedraModels.slice(0, 7);
+    expect(() =>
+      dealHedra(
+        { ...fresh(), pick: 0 },
+        1000,
+        seven.map((m) => m.short),
+        profiles,
+        20,
+        seven,
+      ),
+    ).toThrow();
+    expect(() => holdemPrompt({ ...holdemView(g), watch: true })).toThrow();
+  });
+});

@@ -114,7 +114,7 @@ it('rejects other providers even on enabled servers', async () => {
   }
 });
 
-const chosen = hedraModels.slice(-4).reverse();
+const chosen = hedraModels.slice(-6).reverse();
 const headerFor = (roster: typeof hedraModels) => roster.map((m) => m.id).join(',');
 function trackedApi() {
   const provider = vi.fn((_game: string, source: ReturnType<typeof hedraProvider>) => ({
@@ -140,7 +140,7 @@ it('rejects malformed, unknown, duplicate and wrong-size rosters before contacti
       'bogus,' + headerFor(trio.slice(1)),
       headerFor([chosen[0], chosen[0], chosen[1]]),
       headerFor(trio.slice(1)),
-      headerFor(chosen),
+      headerFor(hedraModels.slice(0, 7)),
     ]) {
       expect(await post(api, 'hedra', start, table, value)).toEqual({ code: 400, body: { error: 'invalid' } });
     }
@@ -151,10 +151,17 @@ it('rejects malformed, unknown, duplicate and wrong-size rosters before contacti
   expect(hedraProvider).not.toHaveBeenCalled();
 });
 
-it.each([3, 4])('binds Undercover names, telemetry and receipts to all %i selected seats', async (n) => {
+it.each([3, 4, 5, 6])('binds Undercover names, telemetry and receipts to all %i selected seats', async (n) => {
   const roster = chosen.slice(0, n);
   const header = headerFor(roster);
-  const source = fake(roster, false, ['Moves quite fast', 'Common in stories', 'Easy to spot', 'Not always quiet']);
+  const source = fake(roster, false, [
+    'Moves quite fast',
+    'Common in stories',
+    'Easy to spot',
+    'Not always quiet',
+    'Usually easy to draw',
+    'Often in books',
+  ]);
   vi.mocked(hedraProvider).mockReturnValue(source);
   const { api, provider } = trackedApi();
   const game = await post(api, 'hedra', { ...start, quick: n === 3 }, 'undercover', header);
@@ -176,8 +183,8 @@ it.each([3, 4])('binds Undercover names, telemetry and receipts to all %i select
   expect(hedraProvider).toHaveBeenCalledTimes(1);
 });
 
-it('keeps Heist polls, retries, telemetry and every plan bound to the original roster order', async () => {
-  const roster = chosen.slice(0, 3),
+it.each([3, 4, 5, 6])('keeps Heist polls, retries, telemetry and plans bound to the original %i models', async (n) => {
+  const roster = chosen.slice(0, n),
     header = headerFor(roster);
   const source = fake(roster, true);
   vi.mocked(hedraProvider).mockReturnValue(source);

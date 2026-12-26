@@ -1,5 +1,5 @@
-import { hedraHeistModels, hedraModels } from './hedraRoster';
-import { act, startTableHand, tablePositions, type Game, type Action } from './holdemGame';
+import { hedraHeistModels, hedraModels, validSize } from './hedraRoster';
+import { act, isPickHand, startTableHand, tablePositions, type Game, type Action } from './holdemGame';
 import { chooseBot, type BotChoice } from './holdemBot';
 import type { Ticket } from './parlor';
 import { validAssignment, type Assignment } from './identityRules';
@@ -56,30 +56,31 @@ function nextStacks(run: HandRun) {
   const g = run.game;
   if (!g || g.street !== 'done' || run.receipt?.id !== run.key) return;
   const stacks = g.seats.map((s) => s.stack);
-  if (stacks.filter((x) => x > 0).length < 2 || (stacks.length === 4 && stacks[0] === 0)) return;
+  if (stacks.filter((x) => x > 0).length < 2 || (!isPickHand(g) && stacks[0] === 0)) return;
   return stacks;
 }
 
 export function canContinue(run: HandRun, chips: number) {
   const stacks = nextStacks(run);
-  return !!stacks && chips >= (stacks.length === 3 ? 10 : stacks[0]);
+  return !!stacks && chips >= (isPickHand(run.game!) ? 10 : stacks[0]);
 }
 
 // A new hand ID isolates settlement from the previous ticket. This only
 // prepares the table; no cards, model requests or wagers are generated.
 function pendingHand(run: HandRun, stacks: number[], button: number, handNo: number): HandRun {
   const source = run.source ?? 'classic';
+  const watch = isPickHand(run.game!);
   return {
     ...fresh(),
     source,
     handNo,
     stacks,
     button,
-    buy: stacks.length === 3 ? 200 : stacks[0],
+    buy: watch ? 200 : stacks[0],
     profiles: run.profiles ?? stacks.map((_, i) => i),
     assignment: run.assignment,
     ...(source === 'hedra' && { entrants: holdemEntrants(run) }),
-    ...(stacks.length === 3 && { stake: run.stake }),
+    ...(watch && { stake: run.stake }),
   };
 }
 
@@ -100,27 +101,28 @@ export function cancelHand(run: HandRun): HandRun {
   return pendingHand(run, openingStacks(run.game), run.game.button, run.handNo ?? 1);
 }
 
-function validProfiles(profiles: number[], count: number) {
+function validProfiles(profiles: number[], count: number, watch: boolean) {
   return (
     profiles.length === count &&
     new Set(profiles).size === count &&
     profiles.every((p) => Number.isInteger(p) && p >= 0 && p < count) &&
-    (count === 3 || profiles[0] === 0)
+    (watch || profiles[0] === 0)
   );
 }
 
-function seatsFor(run: HandRun, chips: number, profiles: number[]) {
+function seatsFor(run: HandRun, chips: number, profiles: number[], watch: boolean) {
   const count = profiles.length;
-  const buy = count === 3 ? 200 : Math.min(chips, 200);
+  const buy = watch ? 200 : Math.min(chips, 200);
   const stacks = run.stacks ?? profiles.map(() => buy);
   if (
     run.game ||
     run.receipt ||
-    ![3, 4].includes(count) ||
-    !validProfiles(profiles, count) ||
+    !validSize(count - (watch ? 0 : 1)) ||
+    !validProfiles(profiles, count, watch) ||
     (run.profiles && run.profiles.some((v, i) => v !== profiles[i])) ||
     stacks.length !== count ||
-    (count === 4 && (!stacks[0] || stacks[0] > chips)) ||
+    stacks.reduce((sum, n) => sum + n, 0) > 200 * count ||
+    (!watch && (!stacks[0] || stacks[0] > chips)) ||
     (!run.stacks && buy < 10)
   )
     throw Error('Invalid table');
@@ -129,7 +131,7 @@ function seatsFor(run: HandRun, chips: number, profiles: number[]) {
 
 export function deal(run: HandRun, chips: number, profiles = run.profiles ?? locals.map((_, i) => i)): HandRun {
   if (profiles.length !== 4 || run.source === 'hedra') throw Error('Invalid local table');
-  const stacks = seatsFor(run, chips, profiles);
+  const stacks = seatsFor(run, chips, profiles, false);
   const game = startTableHand(
     profiles.map((i) => locals[i]),
     run.button,
@@ -143,7 +145,7 @@ export function advance(run: HandRun, human?: Action, raiseTo?: number): HandRun
   const { game } = run;
   if (!game || game.actor < 0 || Boolean(human) !== (game.actor === 0)) return run;
   if (run.source === 'hedra') {
-    if (!human) throw Error('Hedra decision required');
+    if (!human || isPickHand(game)) throw Error('Hedra decision required');
     return {
       ...run,
       game: act(game, human, raiseTo),
@@ -170,12 +172,19 @@ export function dealHedra(
   stake?: number,
   entrants: readonly Entrant[] = holdemEntrants(run),
 ): HandRun {
-  const watch = names.length === 3;
-  const stacks = seatsFor(run, chips, profiles);
+  const watch = names.length === entrants.length;
+  const stacks = seatsFor(run, chips, profiles, watch);
   if (
     run.source === 'classic' ||
-    entrants.length !== 3 ||
-    new Set(entrants.map((m) => m.id)).size !== 3 ||
+    !validSize(entrants.length) ||
+    (!watch &&
+      (names.length !== entrants.length + 1 ||
+        names[0] !== locals[0] ||
+        stake !== undefined ||
+        run.pick !== undefined)) ||
+    (run.entrants && run.entrants.length !== entrants.length) ||
+    (run.assignment && !validAssignment(run.assignment, entrants.length)) ||
+    new Set(entrants.map((m) => m.id)).size !== entrants.length ||
     entrants.some(
       (m, i) =>
         !hedraModels.some((known) => known.id === m.id && known.short === m.short) ||
@@ -191,6 +200,7 @@ export function dealHedra(
   )
     throw Error('Invalid bet');
   const game = startTableHand(names, run.button, Math.random, stacks);
+  game.watch = watch;
   return {
     ...run,
     source: 'hedra',
@@ -213,6 +223,7 @@ export function holdemView(game: Game) {
   const stacks = openingStacks(game);
   return {
     count: game.seats.length,
+    ...(game.seats.length > 3 && isPickHand(game) && { watch: true }),
     button: game.button,
     buy: stacks[0],
     ...(stacks.some((x) => x !== stacks[0]) && { stacks }),
@@ -225,10 +236,11 @@ export function holdemView(game: Game) {
 export function holdemModel(run: HandRun) {
   const game = run.game;
   if (!game || run.source !== 'hedra' || game.actor < 0) throw Error('Inactive hand');
-  const watch = game.seats.length === 3;
+  const watch = isPickHand(game);
   const profile = run.profiles?.[game.actor] ?? (watch && !run.profiles ? game.actor : -1);
   const model = profile - (watch ? 0 : 1);
-  if ((!watch && !game.actor) || ![0, 1, 2].includes(model)) throw Error('No AI actor');
+  if ((!watch && !game.actor) || !Number.isInteger(model) || model < 0 || model >= holdemEntrants(run).length)
+    throw Error('No AI actor');
   return model;
 }
 export function applyHedra(run: HandRun, reply: HedraAction, expected: string): HandRun {
@@ -253,7 +265,6 @@ export function applyHedra(run: HandRun, reply: HedraAction, expected: string): 
 // first-hand picks, invalid seat maps or a stale receipt from another hand.
 export function restoreHand(data: unknown, watch: boolean): HandRun | undefined {
   const r = data as HandRun;
-  const count = watch ? 3 : 4;
   if (
     !r ||
     typeof r.key !== 'string' ||
@@ -261,8 +272,7 @@ export function restoreHand(data: unknown, watch: boolean): HandRun | undefined 
     !Array.isArray(r.notes) ||
     !Number.isSafeInteger(r.button) ||
     (r.handNo !== undefined && (!Number.isSafeInteger(r.handNo) || r.handNo < 1)) ||
-    (r.source !== 'hedra' && (watch || (r.source !== undefined && r.source !== 'classic'))) ||
-    (r.assignment && !validAssignment(r.assignment, 3))
+    (r.source !== 'hedra' && (watch || (r.source !== undefined && r.source !== 'classic')))
   )
     return;
   const g = r.game;
@@ -271,21 +281,29 @@ export function restoreHand(data: unknown, watch: boolean): HandRun | undefined 
       return { key: r.key, source: 'classic', notes: [], button: r.button, buy: 0, handNo: 1 };
     return;
   }
-  const profiles = r.profiles ?? Array.from({ length: count }, (_, i) => i);
-  if (!Array.isArray(profiles) || !validProfiles(profiles, count)) return;
   const roster = holdemEntrants(r);
   if (
     r.source === 'hedra' &&
     (!Array.isArray(roster) ||
-      roster.length !== 3 ||
+      !validSize(roster.length) ||
       roster.some((m) => !m || !hedraModels.some((known) => m.id === known.id && m.short === known.short)) ||
-      new Set(roster.map((m) => m.id)).size !== 3)
+      new Set(roster.map((m) => m.id)).size !== roster.length)
+  )
+    return;
+  const models = r.source === 'hedra' ? roster.length : locals.length - 1;
+  const count = models + (watch ? 0 : 1);
+  const profiles = r.profiles ?? Array.from({ length: count }, (_, i) => i);
+  if (
+    !Array.isArray(profiles) ||
+    !validProfiles(profiles, count, watch) ||
+    (r.assignment && !validAssignment(r.assignment, models))
   )
     return;
   if (
     g &&
     (!Array.isArray(g.seats) ||
       g.seats.length !== count ||
+      isPickHand(g) !== watch ||
       !Array.isArray(g.payouts) ||
       g.payouts.length !== count ||
       !Array.isArray(g.log) ||

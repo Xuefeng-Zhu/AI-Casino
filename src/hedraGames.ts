@@ -1,4 +1,4 @@
-import { hedraHeistModels, hedraModels, type HedraGuardIssue } from './hedraRoster';
+import { hedraHeistModels, hedraModels, maxEntrants, type HedraGuardIssue } from './hedraRoster';
 export const tableModels = hedraHeistModels;
 export const hedraEnabled =
   import.meta.env?.VITE_HEDRA_LIVE === '1' &&
@@ -47,7 +47,13 @@ export async function requestMove(
   signal?: AbortSignal,
   modelId = tableModels[seat]?.id,
 ): Promise<ModelMove> {
-  if (!hedraEnabled || !Number.isInteger(seat) || !tableModels[seat] || !hedraModels.some((m) => m.id === modelId))
+  if (
+    !hedraEnabled ||
+    !Number.isInteger(seat) ||
+    seat < 0 ||
+    seat >= maxEntrants ||
+    !hedraModels.some((m) => m.id === modelId)
+  )
     throw Error('offline');
   const timeout = AbortSignal.timeout(game === 'derby' ? 75000 : 55000);
   let data;

@@ -368,3 +368,17 @@ it('caps paid turns at 60 per minute across tables', async () => {
   clock.mockReturnValue(61001);
   expect((await post(api)).code).toBe(200);
 });
+
+it.each([3, 4, 5])('checks and calls the selected extra model at zero-based slot %i', async (seat) => {
+  const selected = hedraModels.at(-1)!;
+  const provider = fake();
+  provider.reply.mockResolvedValueOnce({ model: selected.id, text: '{"move":"stand"}', ms: 5 });
+  vi.mocked(hedraProvider).mockReturnValueOnce(provider);
+  const api = moveApi(true);
+  expect((await post(api, { ...hand, seat, modelId: selected.id })).code).toBe(200);
+  expect(vi.mocked(hedraProvider).mock.calls.at(-1)?.[2]?.[seat]).toEqual(selected);
+  expect(provider.check).toHaveBeenCalledExactlyOnceWith([seat + 1]);
+  expect(provider.reply.mock.calls[0][0]).toBe(seat + 1);
+  expect((await post(api, { ...hand, seat: 6, modelId: selected.id })).code).toBe(400);
+  expect(provider.reply).toHaveBeenCalledTimes(1);
+});

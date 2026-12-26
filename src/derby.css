@@ -895,3 +895,27 @@
   top: 4px;
   z-index: 8;
 }
+
+.dr-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dr-tabs button {
+  overflow-wrap: anywhere;
+}
+.dr .dr-options {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.dr .dr-marquee {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.dr .dr-review summary {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 810px) {
+  .dr .dr-options:has(button:nth-child(5)) button {
+    flex: 1 1 24%;
+  }
+}

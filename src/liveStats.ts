@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { hedraModels } from './hedraRoster';
+import { hedraModels, validSize } from './hedraRoster';
 
 export const gameNames = {
   blackjack: ['Blackjack', '21 点'],
@@ -75,11 +75,13 @@ function clean(m: LiveMatch): LiveMatch | undefined {
   if (game === 'undercover' && mode !== 'play') return;
   if (game === 'heist' ? mode === 'play' : mode === 'sandbox') return;
   if (['derby', 'showdown', 'blind', 'trap'].includes(game) && mode !== 'pick') return;
-  const expected =
-    game === 'trap' || (game === 'blackjack' && mode === 'play') ? 1 : game === 'showdown' || game === 'blind' ? 2 : 3;
-  if (game === 'holdem') {
-    if (n < (mode === 'play' ? 1 : 2) || n > 3) return;
-  } else if (n !== expected && !(game === 'undercover' && n === 4)) return;
+  const min =
+    game === 'trap' || (mode === 'play' && (game === 'blackjack' || game === 'holdem'))
+      ? 1
+      : game === 'showdown' || game === 'blind' || game === 'holdem'
+        ? 2
+        : 3;
+  if (!validSize(n, min)) return;
   const checked: LiveResult[] = [];
   for (const r of results) {
     if (!r || !allowed.has(r.model) || checked.some((x) => x.model === r.model)) return;

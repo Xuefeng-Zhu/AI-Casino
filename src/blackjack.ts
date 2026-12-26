@@ -37,15 +37,60 @@ function shuffled(random: () => number) {
 
 // The first seat and the dealer keep their exact draws. The other seat
 // draws without replacement from the unused cards of the same deck.
-export function otherSeat(deal:Deal, random:()=>number = Math.random):Deal {
-  const taken=new Set([...deal.lane,...deal.dealer])
-  return {...deal, lane:shuffled(random).filter(card=>!taken.has(card)).slice(0,LANE)}
+export function otherSeat(deal: Deal, random: () => number = Math.random): Deal {
+  const taken = new Set([...deal.lane, ...deal.dealer]);
+  return {
+    ...deal,
+    lane: shuffled(random)
+      .filter((card) => !taken.has(card))
+      .slice(0, LANE),
+  };
 }
 
 export function newDeal(random: () => number = Math.random): Deal {
-  const deck = shuffled(random)
+  const deck = shuffled(random);
   const nonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
   return { id: `blackjack-${nonce}`, lane: deck.slice(0, LANE), dealer: deck.slice(LANE, 2 * LANE) };
+}
+
+// Reserve only reachable draws at large tables. All starting hands come off
+// the same shuffle before anyone receives extra cards. Even if seven players
+// always hit until 21, the deck's total pip value exceeds the maximum used.
+export function dealTable(seats: number, random: () => number = Math.random): Deal[] {
+  if (!Number.isInteger(seats) || seats < 1 || seats > 7) throw RangeError('Invalid blackjack seat count');
+  const deck = shuffled(random);
+  const hands = Array.from({ length: seats + 1 }, () => deck.splice(0, 2));
+  for (const hand of hands) {
+    while (seats <= 3 ? hand.length < LANE : value(hand).total < 21) {
+      const card = deck.pop();
+      if (!card) throw RangeError('Incomplete shoe');
+      hand.push(card);
+    }
+  }
+  const [dealer, ...lanes] = hands;
+  const id = 'blackjack-' + crypto.randomUUID();
+  return lanes.map((lane) => ({ dealer, lane, id }));
+}
+
+// Old hands and tables of up to three players reserve full eleven-card
+// lanes. A shorter lane must suffice even if the player always hits.
+export function validTableCards(dealer: Card[], lanes: Card[][]) {
+  const hands = [dealer, ...lanes];
+  const cards = hands.flat();
+  return (
+    new Set(cards).size === cards.length &&
+    cards.every((c) => typeof c === 'string' && /^([2-9]|10|[JQKA])[SHDC]$/.test(c)) &&
+    hands.every(
+      (h) =>
+        Array.isArray(h) &&
+        (lanes.length <= 3
+          ? h.length === LANE
+          : h.length >= 2 &&
+            h.length <= LANE &&
+            value(h).total >= 21 &&
+            (h.length === 2 || value(h.slice(0, -1)).total < 21)),
+    )
+  );
 }
 
 const dealt = (deal: Deal) => [deal.lane.slice(0, 2), deal.dealer.slice(0, 2)];

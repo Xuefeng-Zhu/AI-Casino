@@ -1,4 +1,5 @@
 import { arcadeTitle, isArcade, type ArcadeMode, games, clubModes, picksByGame, type ClubMode } from './games';
+import { validSize } from './hedraRoster';
 import { finishRace, raceDelta, type Race } from './raceRules';
 import { validDerbyDelta } from './derbyForm';
 import { useSyncExternalStore } from 'react';
@@ -22,13 +23,15 @@ export type Hand<M extends TableMode = Mode> = {
   winner: 0 | 1 | null; // null is a tie
   sampleIds: string[]; // in left, right order for two-model hands
   race?: { fixture: string; seat: number; winners: number[] };
+  fieldSize?: number;
   margin?: number; // score gap, set only on bold "Win by 2+" showdown bets
 };
 export const DERBY_BONUS = 5;
-export type DerbyGuess = { actual: number; guess: number };
+export type DerbyGuess = { actual: number; guess: number; count?: number };
 
 function validGuess(g: DerbyGuess) {
-  return [0, 1, 2].includes(g?.actual) && [0, 1, 2].includes(g?.guess);
+  const count = g?.count ?? 3;
+  return validSize(count) && [g?.actual, g?.guess].every((i) => Number.isInteger(i) && i >= 0 && i < count);
 }
 
 export function derbyBonus(g?: DerbyGuess): number {
@@ -302,7 +305,10 @@ export function createPurse(getDisk: () => Disk) {
       if (!Number.isSafeInteger(stake) || stake <= 0) throw new RangeError('Stake must be a positive integer.');
       // Another tab may have spent chips since this one rendered.
       const wager = Math.min(stake, latest.chips);
-      const delta = payout(hand.winner, pick, wager, hand.margin);
+      const size = hand.fieldSize ?? 2;
+      if (!validSize(size, 2) || (hand.mode === 'trap' && size !== 2)) throw Error('Invalid field size');
+      const base = payout(hand.winner, pick, wager, hand.margin);
+      const delta = base > 0 ? base * (size - 1) : base;
       const ticket: Ticket = { id: hand.key, hand, pick, stake: wager, delta, at: Date.now() };
       return commit(latest, ticket);
     },
@@ -315,6 +321,7 @@ export function createPurse(getDisk: () => Disk) {
       left: Text,
       right: Text,
       guess?: DerbyGuess,
+      count = 3,
     ): Ticket | null => {
       const latest = read();
       const prior = latest.history.find((t) => t.id === key);
@@ -332,7 +339,9 @@ export function createPurse(getDisk: () => Disk) {
         ![10, 20, 50].includes(stake) ||
         !(mode === 'derby'
           ? validDerbyDelta(stake, delta)
-          : (race ? [-stake, 0, 2 * stake] : [-stake, stake]).includes(delta)) ||
+          : race
+            ? validSize(count) && [-stake, 0, (count - 1) * stake].includes(delta)
+            : [-stake, stake].includes(delta)) ||
         !Number.isSafeInteger(latest.chips + net)
       )
         throw Error('Invalid arcade result');
@@ -376,12 +385,12 @@ export function createPurse(getDisk: () => Disk) {
       const watch = seat !== undefined;
       if (
         names.length !== net.length ||
-        names.length !== (watch ? 3 : 4) ||
+        !validSize(names.length - (watch ? 0 : 1)) ||
         !net.every(Number.isSafeInteger) ||
         net.reduce((sum, n) => sum + n, 0) !== 0 ||
         !Number.isSafeInteger(stake) ||
         stake < 1 ||
-        (!watch && (net[0] < -stake || net[0] > 3 * stake))
+        (!watch && (net[0] < -stake || net[0] > (names.length - 1) * stake))
       )
         throw Error('Invalid table settlement');
       const stacks = table?.kind === 'holdem' ? table.stacks : undefined;
@@ -409,7 +418,7 @@ export function createPurse(getDisk: () => Disk) {
       )
         throw Error('Invalid champion');
       const delta = watch
-        ? Math.min(raceDelta(winners, seat, stake), (active.length - 1) * stake)
+        ? Math.min(raceDelta(winners, seat, stake, names.length), (active.length - 1) * stake)
         : Math.max(-latest.chips, net[0]);
       const top = winners.map((i) => names[i]).join(' + ');
       const game = table?.kind ?? 'holdem';
@@ -432,7 +441,7 @@ export function createPurse(getDisk: () => Disk) {
       const ticket: Ticket = { id: key, hand, pick: 0, stake, delta, at: Date.now() };
       return commit(latest, ticket);
     },
-    // A three-way call settles as the selected seat against the field.
+    // A prediction settles as the selected seat against the field.
     settleRace: (key: string, race: Race, seat: number, stake: number): Ticket | null => {
       const latest = read();
       const prior = latest.history.find((t) => t.id === key);
@@ -441,7 +450,7 @@ export function createPurse(getDisk: () => Disk) {
         return prior;
       }
       const { winners } = finishRace(race);
-      const delta = raceDelta(winners, seat, stake);
+      const delta = raceDelta(winners, seat, stake, race.seats.length);
       if (latest.chips < stake) {
         show(latest);
         return null;

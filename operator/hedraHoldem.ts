@@ -1,3 +1,4 @@
+import { validSize } from '../src/hedraRoster';
 import { act, legal, startTableHand, type Action } from '../src/holdemGame';
 import type { holdemView } from '../src/holdemRun';
 
@@ -9,9 +10,21 @@ function reject(): never {
 
 export function holdemPrompt(state: unknown) {
   if (!state || typeof state !== 'object') return reject();
-  const { count, button, buy, stacks, actor, hole, board, actions } = state as ReturnType<typeof holdemView>;
+  const {
+    count,
+    button,
+    buy,
+    stacks,
+    actor,
+    hole,
+    board,
+    actions,
+    watch = count === 3,
+  } = state as ReturnType<typeof holdemView>;
   if (
-    ![3, 4].includes(count) ||
+    typeof watch !== 'boolean' ||
+    !Number.isSafeInteger(count) ||
+    !validSize(count - (watch ? 0 : 1)) ||
     !Number.isSafeInteger(button) ||
     button < 0 ||
     button >= count ||
@@ -25,12 +38,12 @@ export function holdemPrompt(state: unknown) {
         stacks.filter((s) => s > 0).length < 2 ||
         stacks.reduce((n, s) => n + s, 0) > count * 200 ||
         !stacks[button] ||
-        (count === 4 && !stacks[0])) ||
+        (!watch && !stacks[0])) ||
     !Number.isSafeInteger(actor) ||
-    actor < (count === 4 ? 1 : 0) ||
+    actor < (watch ? 0 : 1) ||
     actor >= count ||
     !Array.isArray(actions) ||
-    actions.length > 100 ||
+    actions.length > 200 ||
     !Array.isArray(hole) ||
     hole.length !== 2 ||
     !Array.isArray(board) ||

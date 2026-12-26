@@ -1,11 +1,11 @@
 import { recordLiveMatch, podium } from './liveStats';
-import { hedraHeistModels, hedraSpyModels, resolveEntrants } from './hedraRoster';
+import { hedraHeistModels, hedraSpyModels, resolveLineup } from './hedraRoster';
 import type { RaceLog } from './heistRace';
 import type { BenchmarkRow } from './heistBenchmark';
 import type { SpyView } from './spyProtocol';
 
 export function verifiedRace(log: RaceLog, modelIds?: string[]) {
-  const models = modelIds === undefined ? hedraHeistModels : resolveEntrants(modelIds, 3);
+  const models = modelIds === undefined ? hedraHeistModels : resolveLineup(modelIds);
   return (
     !!models &&
     Array.isArray(log?.lanes) &&
@@ -44,10 +44,10 @@ export function recordSandbox(id: string, rows: Pick<BenchmarkRow, 'model' | 'sa
 export function recordUndercover(s: SpyView) {
   if (s.provider !== 'hedra' || (s.phase !== 'won' && s.phase !== 'lost') || s.spy < 0 || s.spy > s.names.length)
     return;
-  const roster =
-    s.modelIds === undefined ? hedraSpyModels.slice(0, s.names.length) : resolveEntrants(s.modelIds, s.names.length);
+  const roster = s.modelIds === undefined ? hedraSpyModels.slice(0, s.names.length) : resolveLineup(s.modelIds);
   if (
     !roster ||
+    roster.length !== s.names.length ||
     !roster.every(
       (m, i) =>
         s.names[i] === m.short && s.receipts.some((r) => r.seat === i + 1 && r.model === m.id && r.kind === 'vote'),

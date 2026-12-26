@@ -12,6 +12,7 @@ export type Seat = {
 };
 export type Game = {
   seats: Seat[];
+  watch?: boolean; // Pick has no human at seat zero. Older Pick saves had exactly three seats.
   button: number;
   actor: number; // -1 once the hand is over
   board: Card[];
@@ -27,6 +28,8 @@ export type Game = {
 
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 const SUITS = ['S', 'H', 'D', 'C'];
+export const isPickHand = (game: Game) => game.watch ?? game.seats.length === 3;
+
 const START = 200;
 const SMALL = 5;
 const BIG = 10;
@@ -163,7 +166,7 @@ export function tablePositions(stacks: number[], button: number) {
 
 export function startTableHand(names: string[], button: number, random: () => number, stacks: number[]): Game {
   const count = names.length;
-  if (count !== 3 && count !== 4) throw new RangeError('A table needs three or four seats.');
+  if (count < 3 || count > 7) throw new RangeError('A table needs three to seven seats.');
   if (new Set(names).size !== count) throw new RangeError('Seat names must be unique.');
   if (!Number.isSafeInteger(button)) throw new RangeError('The button must be a whole number.');
   if (stacks.length !== count || !stacks.every((stack) => Number.isSafeInteger(stack) && stack >= 0)) {

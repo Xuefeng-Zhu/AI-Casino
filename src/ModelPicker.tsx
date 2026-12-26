@@ -1,27 +1,35 @@
 import { useMemo, useState, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, UsersRound, X } from 'lucide-react';
-import { hedraModels, hedraSpyModels, hedraHeistModels, resolveEntrants, type HedraModel } from './hedraRoster';
+import {
+  hedraModels,
+  hedraSpyModels,
+  hedraHeistModels,
+  maxEntrants,
+  resolveLineup,
+  type HedraModel,
+} from './hedraRoster';
 import { useLiveStats, summarize, gameLabel, recordLabel, type LiveGame, type LiveMode } from './liveStats';
 import './modelPicker.css';
 
-function defaultFor(key: string, count: number) {
-  return (key.startsWith('undercover') ? hedraSpyModels : hedraHeistModels).slice(0, count);
-}
-export function useEntrants(
+export function useLineup(
   key: string,
-  count: number,
+  count = 3,
   pool = hedraModels,
+  min = 3,
 ): [HedraModel[], (models: HedraModel[]) => void] {
+  // Keep each game's previous selection, including the old fixed-size defaults.
   const storage = 'casino:entrants:1:' + key + ':' + count;
   function load() {
     try {
-      const models = resolveEntrants(JSON.parse(sessionStorage.getItem(storage) ?? 'null'), count, pool);
+      const legacy = key.startsWith('arena-') ? sessionStorage.getItem('casino:entrants:1:' + key + ':' + min) : null;
+      const models = resolveLineup(JSON.parse(sessionStorage.getItem(storage) ?? legacy ?? 'null'), pool, min);
       if (models) return models;
     } catch {
       /* In-memory selection works without storage. */
     }
-    return defaultFor(key, count);
+    const defaults = key.startsWith('undercover') ? hedraSpyModels : hedraHeistModels;
+    return [...new Set([...defaults.filter((m) => pool.includes(m)), ...pool])].slice(0, count);
   }
   const [stored, set] = useState(() => ({ storage, models: load() }));
   const current = stored.storage === storage ? stored : { storage, models: load() };
@@ -30,7 +38,7 @@ export function useEntrants(
     current.models,
     (models) => {
       const ids = models.map((m) => m.id);
-      const valid = resolveEntrants(ids, count, pool);
+      const valid = resolveLineup(ids, pool, min);
       if (!valid) return;
       set({ storage, models: valid });
       try {
@@ -46,8 +54,9 @@ type Props = {
   onChange: (models: HedraModel[]) => void;
   zh: boolean;
   pool?: HedraModel[];
+  min?: number;
 };
-export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mode = 'pick' }: Props) {
+export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mode = 'pick', min = 3 }: Props) {
   const { matches, volatile } = useLiveStats();
   const records = useMemo(() => summarize(matches), [matches]);
   const [draft, set] = useState<HedraModel[]>();
@@ -59,12 +68,11 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
     d.showModal();
     return () => d.close();
   }, [open]);
-  const count = models.length;
+  const count = Math.min(pool.length, maxEntrants);
   const title = zh ? '选择参赛模型' : 'Choose models';
   function toggle(m: HedraModel) {
     if (!draft) return;
     if (draft.some((d) => d.id === m.id)) set(draft.filter((d) => d.id !== m.id));
-    else if (count === 1) set([m]);
     else if (draft.length < count) set([...draft, m]);
   }
   return (
@@ -77,7 +85,7 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
         onClick={() => set(models)}
       >
         <UsersRound />
-        {zh ? '选模型' : 'Models'}
+        {zh ? '选模型' : 'Models'}· {models.length}
       </button>
       {draft &&
         createPortal(
@@ -97,13 +105,9 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
               </button>
             </div>
             <p>
-              {count === 1
-                ? zh
-                  ? '选择一位对手。'
-                  : 'Select one opponent.'
-                : zh
-                  ? '先点已选模型腾出位置，再选替补。盲选时座位仍保密。'
-                  : 'Deselect a model to make room. Blind seats stay hidden.'}
+              {zh
+                ? `选 ${min}–${count} 个模型。模型越多，付费请求越多。盲选时座位仍保密。`
+                : `Choose ${min}–${count} models. More entrants use more paid calls. Blind seats stay hidden.`}
             </p>
             <div className="hmp-source">
               {gameLabel(game, mode, zh)} · {zh ? '本浏览器实战' : 'This browser'}
@@ -120,7 +124,7 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
                     type="button"
                     key={m.id}
                     aria-pressed={checked}
-                    disabled={!checked && count > 1 && draft.length >= count}
+                    disabled={!checked && draft.length >= count}
                     onClick={() => toggle(m)}
                   >
                     <span>{checked && <Check />}</span>
@@ -156,9 +160,9 @@ export function ModelPicker({ zh, models, onChange, pool = hedraModels, game, mo
               </button>
               <button
                 type="button"
-                disabled={draft.length !== count}
+                disabled={draft.length < min || draft.length > count}
                 onClick={() => {
-                  if (draft.some((m, i) => m.id !== models[i].id)) onChange(draft);
+                  if (draft.length !== models.length || draft.some((m, i) => m.id !== models[i].id)) onChange(draft);
                   set(undefined);
                 }}
               >

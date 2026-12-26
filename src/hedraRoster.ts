@@ -32,6 +32,15 @@ export const hedraModels: HedraModel[] = [
 ];
 // GLM always thinks. The sandbox benchmark requires reasoning_effort=none.
 export const sandboxModels = hedraModels.filter((m) => !m.id.startsWith('glm-'));
+export const maxEntrants = 6;
+export function validSize(n: number, min = 3) {
+  return Number.isInteger(n) && n >= min && n <= maxEntrants;
+}
+
+export function resolveLineup(ids: unknown, pool = hedraModels, min = 3) {
+  if (!Array.isArray(ids) || !validSize(ids.length, min)) return;
+  return resolveEntrants(ids, ids.length, pool);
+}
 export function resolveEntrants(ids: unknown, count: number, pool = hedraModels): HedraModel[] | undefined {
   if (count < 1 || !Array.isArray(ids) || ids.length !== count || new Set(ids).size !== count) return;
   const models = ids.map((id) => pool.find((m) => m.id === id));

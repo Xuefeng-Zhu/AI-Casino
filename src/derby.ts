@@ -154,12 +154,12 @@ export function draw(course: number, random = Math.random) {
   }
   return ids;
 }
-export function preview(ids: string[]) {
+export function preview(ids: string[], count = 3) {
   const legs = legsFor(ids).map(({ type, difficulty }) => ({ type, difficulty }));
-  return { legs, runners: form([], legs) };
+  return { legs, runners: form([], legs, count) };
 }
-export function standings(revealed: Question[]) {
-  const scores = revealed.reduce((s, q) => legPoints(q).map((p, i) => s[i] + p), [0, 0, 0]);
+export function standings(revealed: Question[], count = revealed[0]?.runs.length ?? 3) {
+  const scores = revealed.reduce((s, q) => legPoints(q).map((p, i) => s[i] + p), Array<number>(count).fill(0));
   const best = Math.max(...scores);
   return { scores, best, winners: best ? top(scores) : [] };
 }
