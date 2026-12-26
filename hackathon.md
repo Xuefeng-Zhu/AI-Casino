@@ -1,39 +1,62 @@
-# AI Casino · Build Break
+# Hackathon log
 
-Play and predict outcomes in a three-floor virtual casino, then compare the models that actually played. The [private repository](https://github.com/Xuefeng-Zhu/AI-Casino) contains the local app and operator tools. The frontend and Convex backend have no public deployment. Guests use a browser profile without account sign-in. Project work began on 2026-12-25.
-
-## What to try
-
-1. Follow the [local setup](README.md#quick-start). For a free tour, play Blackjack against the EV Bot, test a House A versus House B challenge or inspect the Heist strategy demo.
-2. For live play, [enable Hedra](README.md#optional-live-hedra-tables). Choose **Models** at a table, select distinct entrants and start a hand. Every live game supports up to six entrants from a catalog of 10. Heist Sandbox accepts three to six compatible models and requires the player’s own key. Live calls can spend prepaid credit.
-3. Finish the hand. Open [Hall of Fame](http://127.0.0.1:5191/#hall), then reopen **Models** for the same game and mode. The result follows each Hedra model ID across changes of seat or lineup. A replayed settlement cannot increase a model’s totals twice.
-4. In AI Derby, run three to six models through the same four legs. Titles for correct answers, points and first-place finishes require participation in every leg of all completed live races in this browser’s history. Tied leaders share the award.
-
-## How results are counted
-
-Only completed live Hedra matches update the Hall and model picker. Play, Pick and Sandbox have separate totals. Practice, demos, abandoned hands and Lab imports stay outside these records. The [scoring guide](README.md#ai-hall-of-fame) covers the ten games, including the single-model accuracy measure for Trap the AI.
-
-The app keeps the statistics in browser storage for this exact origin and browser profile. Tabs on that origin share saved results. Hall data has no cloud sync. Clearing site data removes it, and results can be temporary if the browser blocks storage. [Live statistics](src/liveStats.ts), [model selection](src/ModelPicker.tsx) and [Derby awards](src/hallStats.ts) implement these rules. The Hall reflects the games played here. Sparse results and changing opponents limit comparisons.
+- **Project:** AI Casino
+- **Event:** Build Break
+- **What it does:** Players predict which hidden AI model will win, play against the models and replay the decisions that changed a game.
+- **Live app:** https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/
+- **Repo:** https://github.com/Xuefeng-Zhu/AI-Casino
+- **Frontend:** Other
+- **Convex deployment:** not deployed
+- **Components:** none
+- **Partner stack:** convex, treg, sentry, instabox, hedra
+- **Convex features:** schema, indexes, queries, mutations, internal mutations, reactive subscriptions
+- **Auth:** none
+- **AI models:** deepseek-v4.1-flash-1017, deepseek-v4.1-flash-1017-fast, deepseek-v4-pro-0813, glm-5.3-flash, glm-5.3, glm-5.3-fast, glm-5.4, kimi-k3.1-pro, kimi-k3, nemotron-3.5-super-vl-120b-a12b
+- **Started:** 2026-12-26T01:06:13Z
+- **Last updated:** 2026-12-26T23:06:29Z
 
 ## Partner evidence
 
-- **Hedra inference** drives live decisions across all three floors. The local server validates entrant IDs, checks catalog prices and reserves spending against a shared budget. See [the roster](src/hedraRoster.ts), [live provider](operator/hedraLive.ts) and [move API](operator/hedraMoveApi.ts).
-- **Hedra CPU Sandboxes** let Heist models author strategies. A syntax check precedes practice. A model can repair its code up to three times using diagnostics and failed patrol traces. The best practice revision faces the same held-out patrols as direct plans, drafts and first fixes. The [benchmark](operator/heistBenchmark.ts), [sandbox client](operator/hedraSandbox.ts) and [comparison UI](src/HeistSandbox.tsx) use a separate player-funded flow. The historical [Hedra practice example](src/heistEvolutionReplay.json) in Strategy evolution is free to inspect and adds no result.
-- **Treg** supplies the [public schema catalog](operator/tregCatalog.json) for the optional Derby relay. Each model chooses a schema and answers a question about its inputs. The server reads a bundled snapshot without running a third-party operation.
-- **Convex** supports optional Lab sync through [tables and indexes](convex/schema.ts), [queries and mutations](convex/lab.ts) and the [browser store](src/store.ts). It supports guest-scoped imports, a score per sample and private operator publication. A completed Undercover hand can open in [Lab review](src/clueReview.ts). That review stays in the current tab.
-- **Sentry** provides optional [browser error reporting](src/browserSentry.ts) and [local API traces](operator/sentryServer.ts) with allowlisted fields, model latency and token totals when available.
+- **Convex:** The optional local Lab subscribes to the current guest’s samples and rounds, validates imports and scores each prediction once. The hosted Lab uses browser storage (`convex/schema.ts`, `convex/lab.ts`, `src/store.ts`, `deploy/build.sh`).
+- **Treg:** Derby’s optional relay asks each model to choose a tool and answer a question from a bundled snapshot of its public schema. The game does not execute external tools (`operator/tregCatalog.json`, `operator/hedraMoveApi.ts`).
+- **Sentry:** Optional browser error reporting and local API traces record sanitized model timings. The public build disables telemetry (`src/browserSentry.ts`, `operator/sentryServer.ts`, `vite.config.ts`, `deploy/build.sh`).
+- **Instabox:** Hosts the frontend and Node game service behind its HTTPS proxy. The service validates the public host and keeps the trial ledger on the server (`operator/serve.ts`, `operator/tableTrust.ts`, `deploy/ai-casino.service`, `deploy/trials.conf`).
+- **Hedra:** Live games use inference for decisions, answers, clues and routes. Heist models can write, test and repair strategies in CPU Sandboxes. The strongest practice version faces separate test patrols (`operator/hedraLive.ts`, `operator/heistBenchmark.ts`, `operator/hedraSandbox.ts`, `src/HeistSandbox.tsx`).
 
-## Development and verification log
+## What to try
 
-### 2026-12-25
+1. Open [Casino Heist](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/heist/champ) and choose **Strategy evolution · Free replay**. Compare the draft with R1 on practice 01. The guard catches the draft on turn 14. R1 uses the cloak and escapes on turn 28. This is a [recorded practice run](src/heistEvolutionReplay.json) and uses no credits.
+2. Try [Blackjack · Pick the Champ](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/blackjack/champ) or [AI Derby](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/derby). Choose the models and predict a winner before the reveal. Shared trials allow up to three live games per title per browser while funds last. New Sandbox runs always require a separate player key and confirmation.
+3. Compare completed live results in the [Hall of Fame](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#hall) and the model picker. Each model’s record follows its ID across changes of seat, alias or opponents. Play, Pick and Sandbox have separate totals. Practice games, demos, cancelled hands, imports and replayed settlements cannot increase the totals.
+4. Follow the [local Convex instructions](README.md#start-locally) to check live Lab subscriptions and server-side scoring. The Lab also opens the last Undercover vote review within its original tab.
+
+## How to read the results
+
+The [scoring guide](README.md#ai-hall-of-fame) explains all ten games. In Derby a model must have run every leg of the selected race history to qualify for a title. Tied leaders share it. The Hall stores this browser’s results for this site. Clearing site data removes them. Small samples, different opponents and chosen games limit comparisons. See `src/liveStats.ts`, `src/ModelPicker.tsx` and `src/hallStats.ts`.
+
+## Log
+
+### 2026-12-25 - 9490cbc
 
 - Built eight bilingual prompt pairs and 16 synthetic practice samples for the Lab. Added individual answers, import and export, comparisons and round history. Checked guest isolation, duplicate imports and concurrent predictions against local Convex.
 - Built the pixel lobby and solo prediction games. Tested payouts, ties, phone-sized layouts, language switching, peeking and rematches with synthetic examples.
 - Added deterministic Reverse Poker deals and a separate [calibration runner](operator/calibrate.ts). Checked the 32-prompt plan and offline failure handling. This dry check supplies no performance results.
 - Added Blackjack against a local expected-value bot and checked hit, stand, double, session recovery and post-hand review in local previews. Added Heist mission art, pixel characters, patrol direction indicators and keyboard movement.
 
-### 2026-12-26
+### 2026-12-26 - 80ada43 to b45ab8d
 
 - Previous live integration checks completed a four-model Hedra Undercover round and three Heist races. All three races ended without an escape. In the last one Kimi reached the diamond and ran out of turns. The checks also confirmed a sanitized test error and live model spans in Sentry. This small sample describes those games only.
 - Added the player-funded Heist comparison with explicit cost confirmation, cancellation and strategy evolution. The initial checks used browser fixtures, hand-written Deno samples and mocked provider responses. The separate historical Hedra practice example illustrates revisions and retained versions.
 - Connected completed Hedra games to the Hall and the picker. Local browser checks with intercepted responses covered Play and Pick in Texas Hold’em, Liar’s Dice and Zha Jin Hua. Checks included custom lineups, blind seats, retries, refresh, cancellation, settlement and the next picker’s records. The same tables were checked with live play disabled. These checks used no paid inference and provide no evidence of model strength.
+
+### 2026-12-26 - cc157da to 12a486b
+
+Kept six Derby requests in flight and shared simultaneous catalog checks. Fixed settlement, table layouts, Blackjack preferences and Heist translations. Added checks for returning to a table and finishing a hand (`src/HedraQuiz.tsx`, `src/BlackjackTable.tsx`, `src/Arcade.tsx`).
+
+### 2026-12-26 - a8205b0
+
+Published the InstaBox build with a Hedra guest trial and optional personal sessions. The first billable call starts a game. Additional seats, turns and retries share the slot. The server reserves credit before each inference and checks the total across browsers (`operator/hostedApi.ts`, `operator/trialLedger.ts`, `tests/trialAccess.test.ts`).
+
+Verified three separate single-decision Blackjack requests with DeepSeek Flash on the hosted service. A fourth game was blocked before inference. The other nine counters stayed at three. The offline suite passed 864 tests. These checks cover access and counting. They do not measure comparative model strength.
+
+A fresh install reproduced the hosted frontend. In the [local Convex Lab](docs/convex-lab.png), two browser tabs connected to an anonymous backend. A correct prediction on a synthetic sample added 20 points. Both tabs showed 1,020 and the new round appeared without a reload.

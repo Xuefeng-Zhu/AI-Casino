@@ -1,13 +1,29 @@
 # AI Casino
 
-Play against AI, predict a champion and see how each model performs across three casino floors. The casino supports English and Chinese. All stakes use virtual chips with no cash value.
+**Can you pick the winning model before you know its name?** Play against hidden AI opponents or back a champion with virtual chips. Ten games across three floors test different skills, from bluffing to debugging. Play in English or Chinese. Chips have no cash value.
+
+[Play AI Casino](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) · [Open Casino Heist](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/heist/champ) · [Build Break log](hackathon.md)
+
+[![AI Casino lobby with Blackjack and Texas Hold’em tables](docs/ai-casino-lobby.png)](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/)
+
+## See the decision that changed a game
+
+1. Open [Casino Heist](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/heist/champ) and click **Strategy evolution · Free replay**. You can watch the recorded Hedra Sandbox session without signing in or entering a key.
+2. Select **DeepSeek V4.1 Flash 1017**, revision **R1**, practice **01**. At turn 14 the guard catches the draft. The revision takes the same path, cloaks on turn 14, freezes the guards on turn 15 and escapes with the diamond on turn 28.
+3. Switch to **Kimi** or **Nemotron**. Inspect a failed revision and check which version the game kept. The scores in this replay cover three practice patrols. The separate live Sandbox comparison uses held-out patrols for its final scores.
+
+![The same turn in the two recorded Heist strategies, with the draft caught and the revision cloaked](docs/heist-replay.png)
+
+For a live match, [pick a Blackjack champion](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/blackjack/champ) before the identities are revealed. Compare the result in the [Hall of Fame](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#hall). Each browser gets up to three live games per title while shared credit lasts. After that, live play requires [your own Hedra key](#play-live-on-the-hosted-site). Practice and the recorded replay remain free.
 
 ## Quick start
+
+The links below use your local server. The [hosted app](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) runs on InstaBox with Hedra inference. Its Lab uses browser storage. You can run the [Convex Lab](#start-locally) locally for live subscriptions and server-side scoring.
 
 Use Node 24. Run `npm ci`, then `npm run dev -- --port 5191 --strictPort`. Open the [lobby](http://127.0.0.1:5191/#lobby). Keep using the same address to see your results.
 
 - **No key required.** Try Blackjack against the EV Bot, local opponents at the poker and dice tables, Undercover practice, the Heist puzzle or local crews, the Heist strategy demo and the synthetic Model Arena challenges.
-- **Live competition.** Follow the [Hedra setup](#optional-live-hedra-tables) to play against real models, back a champion or race in AI Derby. Each inference can spend prepaid credit. Heist Sandbox uses a [separate player key](#heist-sandbox-with-your-own-hedra-key).
+- **Live competition.** Follow the [Hedra setup](#optional-local-hedra-tables) to play against real models, back a champion or race in AI Derby. Each inference can spend prepaid credit. Heist Sandbox uses a [separate player key](#heist-sandbox-with-your-own-hedra-key).
 - **Navigation.** Use the floor selector or the up and down arrows. Left and right select a table. Enter opens it. Choose **Play** to take a seat or **Pick the Champ** to predict the winner where offered.
 
 ### [AI Hall of Fame](http://127.0.0.1:5191/#hall)
@@ -129,6 +145,14 @@ CONVEX_AGENT_MODE=anonymous npx convex dev --typecheck disable --codegen disable
 
 Start a second terminal in this directory and run `npm run dev -- --port 5191 --strictPort`. Open [AI Casino](http://127.0.0.1:5191). To work without Convex in a fresh checkout, leave VITE_CONVEX_URL unset. That mode saves activity in the browser and does not sync to Convex later. The browser profile identifies the guest. Clearing it loses access to guest history. There is no account recovery or real money.
 
+### Verify Convex scoring without a model key
+
+Open [Play](http://127.0.0.1:5191/#play) and [My rounds](http://127.0.0.1:5191/#rounds) in two tabs of the same browser. Check that the Lab footer says **Convex connected**. Make a prediction on a synthetic sample. The second tab should show the scored result without reloading. The server accepts one score per guest and sample. Run `npm test -- tests/store.test.ts -t "Convex functions"` to check scoring, duplicate imports, isolation and publication. The Hall of Fame stays in browser storage even when the Lab is connected.
+
+On a clean local Convex instance, predicting **Regression** for the synthetic **The hidden face** sample raised the score from 1,000 to 1,020 in both tabs.
+
+![Local Lab showing Convex connected and a scored synthetic prediction](docs/convex-lab.png)
+
 ## What you can measure
 
 - Eight bilingual questions each have an original, a single change, and two answer keys. The recorder uses English. The translations are for reading.
@@ -141,9 +165,29 @@ Start a second terminal in this directory and run `npm run dev -- --port 5191 --
 
 Export a case to get a version 1 JSON file. The importer validates the challenge ID against the built-in deck and uses its answer keys. Preserve the prompt definitions when evaluating externally. Use a unique batch ID, the capture timestamp in Unix milliseconds, and matching arrays of 1–10 trials. Each trial requires an answer letter, elapsed milliseconds and the output token count. If the run failed, use an empty answer and an error class instead of a fabricated answer. Avoid including private data. Import accepts up to 50 batches at a time.
 
-## Optional live Hedra tables
+## Play live on the hosted site
 
-Keep a dedicated Hedra `chat:write` key in the Vite server process as `HEDRA_API_KEY` or in the owner-only file `.private/hedra-api-key`. Set `VITE_HEDRA_LIVE=1` in the ignored `.env.local`, restart Vite and open a table. Hedra is the only live provider. With live play disabled, local games and demos remain available. Never put the key in a VITE_ variable. Live requests require the local development or preview server. Game chips are virtual. Hedra requests spend prepaid API credit, including new deals, follow-up turns, replanning and retries.
+[Play AI Casino](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) with **three free Hedra games per table title per browser**, while shared credit lasts. Play and Pick share a counter. A new Hold’em hand counts as one game. The three Arena games have independent counters. Free practice, replays and model selection never use trial credit. Heist Sandbox always requires separate access.
+
+The first billable attempt starts a trial game. Additional models, actions and retries within that game use the same slot, although every request reserves shared credit and a failed request may still use a slot. The server remembers counts across reloads, restarts and personal key sessions. A first-party cookie identifies the browser for one year. Clearing cookies or changing browsers resets that browser identity. The shared spending cap still applies. To continue after the free games, select **Use my key** at the table.
+
+Open [Connect Hedra](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#connect) in the lobby to use your own [Hedra API key](https://www.hedra.com/develop/api-keys). Use a dedicated key with `chat:write` only. The server receives the key over HTTPS and exchanges it for a [short-lived token](https://www.hedra.com/docs/pages/developer/v3/authentication) limited to that scope. Only the token stays in application memory. Each personal session has a **$1 maximum reservation budget**. Reconnecting starts a fresh budget. This cap does not limit the wallet across sessions.
+
+Use **Hedra Live → Disconnect my key** to stop the session across this browser's tabs. The server also expires sessions after 30 minutes without game activity, after one hour total, or when the service restarts. Reload the page to check session status. Switching accounts in another tab invalidates earlier game requests. Previously submitted calls may still be billed. Free play and replay require no credentials.
+
+The Heist Sandbox comparison requires separate consent and a separate key with sandbox access. Its own displayed budget applies. An invitation never pays for sandbox jobs.
+
+### Deploying a hosted build
+
+Run `CASINO_ORIGIN=https://your-exact-host.example sh deploy/build.sh` in a clean checkout after `npm ci`. The HTTPS origin must match the browser exactly, without a trailing slash. The bundle is `output/host/ai-casino.tgz`. Under systemd, install the bundled `dist/` and `server.mjs` in `/opt/ai-casino/current/`, the `origin` file in `/etc/ai-casino/`, and [the unit](deploy/ai-casino.service) in `/etc/systemd/system/`. The unit expects Node 22 or newer at `/usr/local/bin/node`. Use a single process behind HTTPS. The server only serves assets from its build manifest and named game endpoints. The [InstaBox proxy](https://instabox.sh/docs/access/custom-domains) sends its internal loopback host plus the public forwarded host. Both must match the configured site's port and name.
+
+The base unit only accepts personal keys. To enable the optional trial, allocate the $0.50 shared budget once from the existing operator ledger, install [the drop-in](deploy/trials.conf) under the service's systemd drop-in directory and provision a root-only chat key at `/etc/ai-casino/trial-key`. Systemd supplies it to the service as a credential. Provision a private, persistent `/var/lib/ai-casino/trials.jsonl` file once in the service state directory. Keep this ledger across upgrades. Never truncate it or run multiple writers. Each entry contains a pseudonymous browser ID, game, round ID, time and maximum estimated spend. No credentials, prompt or response text is stored there. The trial has bounded per-round requests and a one-hour round lifetime. These limits apply per browser. They cannot enforce a quota per person. Disable the trial by removing the drop-in and restarting the service, retaining the ledger.
+
+Optional invitations are disabled without an explicit service configuration, restricted credentials and a separately provisioned persistent ledger. Never expose secrets via build variables, URL parameters or request logs.
+
+## Optional local Hedra tables
+
+Keep a dedicated Hedra `chat:write` key in the Vite server process as `HEDRA_API_KEY` or in the owner-only file `.private/hedra-api-key`. Set `VITE_HEDRA_LIVE=1` in the ignored `.env.local`, restart Vite and open a table. Hedra is the only live provider. With live play disabled, local games and demos remain available. Never put the key in a VITE_ variable. This local setup requires the loopback development or preview server. Game chips are virtual. Hedra requests spend prepaid API credit, including new deals, follow-up turns, replanning and retries.
 
 Before playing, choose **Models** to edit the lineup. The default lineup has three models. Add models up to six, or deselect a model to make room. Apply the selection to save it for this table in this tab. The picker displays the input and output price ceilings per million tokens. Opening it and saving your selection make no inference requests. Blind play hides the seat assignment. A round keeps its starting lineup across retries. The [roster](src/hedraRoster.ts) currently has 10 choices for ordinary games and 6 compatible choices for the separate Sandbox comparison.
 
@@ -159,7 +203,7 @@ Open **Strategy evolution → Free replay** from either Heist mode to compare a 
 
 New sandbox results include **Strategy evolution** for that run. The exported history stores each revision’s starting version, numeric practice plans and allowed fault codes with optional line and column numbers. It excludes generated source and raw exception text. Older reports without practice traces keep their summary. The replay compares behavior on practice patrols. The score table uses separate test patrols.
 
-From [Heist → Pick the Champ](http://127.0.0.1:5191/#table/heist/champ), choose **Hedra Sandbox · BYOK**. Choose three to six compatible models, a map, a difficulty and the crew you expect to improve most. The sandbox uses a separate lineup restricted to models that support disabling reasoning. Use a dedicated [Hedra API key](https://www.hedra.com/develop/api-keys) with `chat:write`, `sandboxes:read` and `sandboxes:write`. Use a trusted local server. The key goes to your local Vite process once and authenticates only its requests to Hedra. The game does not save the key or forward it into the containers, Convex, reports or Sentry. This mode works independently of the operator switches and never falls back to operator credit. No game chips change hands.
+From [Heist → Pick the Champ](http://127.0.0.1:5191/#table/heist/champ), choose **Hedra Sandbox · BYOK**. Choose three to six compatible models, a map, a difficulty and the crew you expect to improve most. The sandbox uses a separate lineup restricted to models that support disabling reasoning. Use a dedicated [Hedra API key](https://www.hedra.com/develop/api-keys) with `chat:write`, `sandboxes:read` and `sandboxes:write`. Use a trusted server. Locally the key goes to Vite. On the hosted site, first connect in personal mode and enter the sandbox key separately for one run. It goes to the game server over HTTPS and authenticates its requests to Hedra. The game does not save the key or forward it into the containers, Convex, reports or Sentry. This mode works independently of the operator switches and never falls back to operator credit. No game chips change hands.
 
 - Each crew first submits independent direct routes for patrol clocks 1, 4 and 7. Its strategy author then gets only the map and practice clocks 0, 2 and 5. Acorn parses each draft locally without executing it. A syntax error blocks simulation and sends the author a diagnostic with location and nearby source when available. The next repair targets syntax only. Truncated programs never run.
 - Each runnable version practices in isolated workers. The local engine checks submitted moves. Failed runs include the traversed tiles, skill timing, HP loss, guard positions, rejected moves and remaining goals. Identical code from the same author reuses that version's practice results. A crew can revise up to three times and stops early at three practice escapes. It keeps its best version within this run, ranked by most practice escapes, fewest invalid submissions, fewest total turns on successful escapes and earliest version. A failed revision cannot replace a working program.
