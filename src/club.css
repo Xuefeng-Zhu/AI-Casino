@@ -196,10 +196,10 @@
     gap: 13px;
   }
   .club .ht-room:before {
-    inset: 13% -7% 15%;
+    inset: 13% -14px 15%;
   }
   .club .ht-room:after {
-    inset: 16% -3% 18%;
+    inset: 16% -6px 18%;
   }
   .club .ht-rivals {
     width: 100%;

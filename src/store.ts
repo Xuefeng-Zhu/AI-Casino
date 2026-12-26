@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { useSyncExternalStore } from 'react';
+import { reportProblem } from './monitor';
 import { ConvexClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
@@ -47,6 +48,11 @@ function playerKey(disk: Disk): string {
   return key;
 }
 
+function localScore(samples: Sample[], id: string, pick: Outcome, at: number): Round | undefined {
+  const sample = [...demos, ...samples].find((s) => s.id === id);
+  return sample ? score(sample, pick, at) : undefined;
+}
+
 /** Revalidates saved data and recomputes every score, so edited rewards are ignored. */
 function readLocal(disk: Disk): Data {
   const data: Data = { samples: [], rounds: [] };
@@ -58,10 +64,10 @@ function readLocal(disk: Disk): Data {
       data.samples.push(...admit(batches, 'import', [...demos, ...data.samples], data.samples.length));
     }
     for (const round of Array.isArray(raw.rounds) ? raw.rounds : []) {
-      const sample = [...demos, ...data.samples].find((s) => s.id === round?.sampleId);
-      const repeated = data.rounds.some((r) => r.sampleId === round?.sampleId);
-      if (!sample || repeated || !OUTCOMES.includes(round.pick) || !Number.isFinite(round.at)) continue;
-      data.rounds.push(score(sample, round.pick, round.at));
+      if (typeof round?.sampleId !== 'string' || !OUTCOMES.includes(round.pick) || !Number.isFinite(round.at)) continue;
+      if (data.rounds.some((r) => r.sampleId === round.sampleId)) continue;
+      const scored = localScore(data.samples, round.sampleId, round.pick, round.at);
+      if (scored) data.rounds.push(scored);
     }
   } catch {
     // Unreadable data keeps whatever was valid before the failure.
@@ -111,7 +117,10 @@ export function createLab(getDisk: () => Disk, url?: string) {
         set({ online: false, error: connectionRetries > 0 ? unreachable : snapshot.error });
       }
     });
-    client.onUpdate(stateRef, { player }, show, (cause) => set({ error: message(cause) }));
+    client.onUpdate(stateRef, { player }, show, (cause) => {
+      reportProblem('lab-sync', cause);
+      set({ error: message(cause) });
+    });
     // Convex queues mutations while disconnected, which would leave the UI waiting.
     const requireOnline = () => {
       if (!snapshot.online) throw new Error(unreachable);
@@ -119,11 +128,17 @@ export function createLab(getDisk: () => Disk, url?: string) {
     return {
       play: (sampleId, pick) => run(() => {
         requireOnline();
-        return client.mutation(playRef, { player, sampleId, pick });
+        return client.mutation(playRef, { player, sampleId, pick }).catch((error) => {
+          reportProblem('lab-play', error);
+          throw error;
+        });
       }),
       ingest: (batches) => run(() => {
         requireOnline();
-        return client.mutation(ingestRef, { player, batches: parseBatches({ version: 1, batches }) });
+        return client.mutation(ingestRef, { player, batches: parseBatches({ version: 1, batches }) }).catch((error) => {
+          reportProblem('lab-import', error);
+          throw error;
+        });
       }),
     };
   };
@@ -146,9 +161,8 @@ export function createLab(getDisk: () => Disk, url?: string) {
         const data = readLocal(disk);
         const prior = data.rounds.find((r) => r.sampleId === id);
         if (prior) return prior;
-        const sample = [...demos, ...data.samples].find((s) => s.id === id);
-        if (!sample) throw new Error('Unknown sample.');
-        const round = score(sample, pick, Date.now());
+        const round = localScore(data.samples, id, pick, Date.now());
+        if (!round) throw new Error('Unknown sample.');
         save({ ...data, rounds: [...data.rounds, round] });
         return round;
       }),
@@ -166,6 +180,7 @@ export function createLab(getDisk: () => Disk, url?: string) {
   try {
     actions = url ? connect(url) : local();
   } catch (cause) {
+    reportProblem('lab-connect', cause);
     const reason = `Storage or Convex setup failed: ${message(cause)}`;
     const fail = () => Promise.reject(new Error(reason));
     actions = { play: fail, ingest: fail };

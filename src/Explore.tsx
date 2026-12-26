@@ -60,7 +60,7 @@ const reasons: [RegExp, string][] = [
   [/^Sample ID is too long\.$/, '样本 ID 过长。'],
 ];
 
-function explain(cause: unknown): Text {
+export function explain(cause: unknown): Text {
   const en = cause instanceof Error ? cause.message : String(cause);
   const match = reasons.find(([pattern]) => pattern.test(en));
   const zh = match ? en.replace(match[0], match[1]) : en;
@@ -284,10 +284,10 @@ export function Explore({ lang, lab }: Props) {
             }}
           />
           <button type="button" disabled={!lab.ready || lab.busy} onClick={() => fileInput.current?.click()}>
-            <Download size={18} aria-hidden="true" />{t('Import', '导入')}
+            <Upload size={18} aria-hidden="true" />{t('Import', '导入')}
           </button>
           <button type="button" disabled={!exportable.length} onClick={exportFiles}>
-            <Upload size={18} aria-hidden="true" />{t('Export', '导出')}
+            <Download size={18} aria-hidden="true" />{t('Export', '导出')}
           </button>
         </div>
       </div>
@@ -336,7 +336,7 @@ export function Explore({ lang, lab }: Props) {
             {sourceSelect}
           </div>
           <p className="ex-count">
-            {t(`${filtered.length} of ${inSource.length} cases. `, `${filtered.length} / ${inSource.length} 个案例。`)}
+            <strong>{t(`${filtered.length} of ${inSource.length} cases`, `${filtered.length} / ${inSource.length} 个案例`)}</strong>{' '}
             {sourceNotes[source][lang]}
             {(query || kind || model || outcome) && (
               <button type="button" onClick={reset}>{t('Reset filters', '重置筛选')}</button>

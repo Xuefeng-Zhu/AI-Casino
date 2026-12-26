@@ -199,9 +199,16 @@
 .lobby-play .lobby-sprite { height: .4em; animation: lobby-twinkle 1.4s steps(3) infinite alternate; }
 .lobby-play .lobby-sprite:last-child { animation-delay: -.7s; }
 
-.lobby-lab, .lobby-help { bottom: 2.5%; height: 9%; font-size: calc(min(3.1vw, 6vh) * var(--f)); }
-.lobby-lab { left: 2%; min-width: 12%; }
-.lobby-help { right: 2%; font-size: calc(min(2.5vw, 4.8vh) * var(--f)); }
+.lobby-links {
+  position: absolute; bottom: 2.5%; left: 2%; right: 2%; height: 9%; min-height: 44px;
+  display: flex; gap: .7vw; align-items: center; pointer-events: none;
+  font-size: calc(min(2.9vw, 5.6vh) * var(--f));
+}
+.lobby-links .lobby-btn { position: relative; height: 100%; pointer-events: auto; }
+.lobby-lab { min-width: 12vw; }
+.lobby-hall { color: #ffda79; }
+.lobby-hall .lobby-sprite { height: 1em; }
+.lobby-help { margin-left: auto; font-size: calc(min(2.5vw, 4.8vh) * var(--f)); }
 .lobby-help b { color: #ffc94d; font-weight: inherit; font-size: 1.2em; }
 .lobby-step { display: none; }
 
@@ -290,9 +297,12 @@
     transform: translateX(-50%);
     font-size: calc(min(15vw, 8.4vh) * var(--f));
   }
-  .lobby-lab, .lobby-help { bottom: var(--foot); height: 48px; font-size: calc(30px * var(--f)); }
-  .lobby-lab { left: 12px; }
-  .lobby-help { right: 12px; }
+  .lobby-links {
+    bottom: var(--foot); left: 12px; right: 12px; height: 48px;
+    gap: 6px; font-size: calc(min(7vw, 30px) * var(--f));
+  }
+  .lobby-links .lobby-btn { padding-inline: .55em; }
+  .lobby-help { font-size: inherit; }
 }
 /* Short phones: no room for the pointer, then none for a centred row either */
 @media (max-aspect-ratio: 1/1) and (max-height: 819px) {

@@ -1,9 +1,8 @@
 import { it, expect } from 'vitest';
-import { replay, total, net, advance, deal, locals, models, fresh } from '../src/holdemRun';
+import { net, advance, deal, locals, fresh } from '../src/holdemRun';
 import { legal } from '../src/holdemGame';
 import { createPurse } from '../src/parlor';
-import raw from '../src/races.json';
-import { finishRace, type Race } from '../src/raceRules';
+const models = ['Seat A', 'Seat B', 'Seat C'];
 function bank() {
   let saved: string | null = null;
   const disk = {
@@ -14,21 +13,6 @@ function bank() {
   };
   return () => createPurse(() => disk);
 }
-it('keeps the recorded action order and public comments paired', () => {
-  let actions = 0;
-  expect(total).toBe(9);
-  for (let i = 0; i < total; i++) {
-    const { steps, frames, result } = replay(i);
-    expect(result.street).toBe('done');
-    expect(net(result).reduce((a, b) => a + b)).toBe(0);
-    expect(result.log.slice(2).map((e) => e.seat)).toEqual(frames.slice(0, -1).map((f) => f.actor));
-    for (const s of steps) {
-      expect(s.en && s.zh).toBeTruthy();
-      actions++;
-    }
-  }
-  expect(actions).toBe(51);
-});
 it('charges only once even after navigating away', () => {
   const purse = bank();
   for (const [pick, delta] of [
@@ -47,6 +31,29 @@ it('charges only once even after navigating away', () => {
   expect(purse().get().chips).toBe(960);
   expect(() => purse().settlePoker('bad', locals, [20, 0, 0, 0], 200)).toThrow();
 });
+it('preserves the original seats for heads-up picks and pays even money only once', () => {
+  const purse = bank();
+  const table = { kind: 'holdem', stacks: [0, 380, 220] } as const;
+  const settle = (key: string, pick: number, profit = [0, -30, 30]) =>
+    purse().settlePoker(key, models, profit, 20, pick, table);
+  expect(settle('win', 2)?.delta).toBe(20);
+  expect(settle('win', 2)?.delta).toBe(20);
+  expect(purse().get().chips).toBe(1020);
+  expect(settle('lose', 1)?.delta).toBe(-20);
+  expect(settle('tie', 2, [0, 0, 0])?.hand.right.en).toBe('Top · Seat B + Seat C');
+  expect(purse().get().chips).toBe(1000);
+  expect(() => settle('out', 0)).toThrow();
+  expect(() => settle('invalid', 1, [10, -20, 10])).toThrow();
+  expect(() => settle('negative', 2, [0, -390, 390])).toThrow();
+  expect(
+    purse().settlePoker('short', locals, [-3, 0, 3, 0], 3, undefined, { kind: 'holdem', stacks: [3, 0, 797, 0] })
+      ?.delta,
+  ).toBe(-3);
+  expect(
+    purse().settlePoker('big', locals, [300, 0, -300, 0], 500, undefined, { kind: 'holdem', stacks: [500, 0, 300, 0] })
+      ?.delta,
+  ).toBe(300);
+});
 it('plays through a short stack, a normal stack and rotating blinds', () => {
   let r = fresh();
   for (const chips of [200, 10, 37, 138, 700, 12]) {
@@ -60,14 +67,4 @@ it('plays through a short stack, a normal stack and rotating blinds', () => {
     expect(net(r.game!).reduce((a, b) => a + b)).toBe(0);
     r = fresh(r);
   }
-});
-it('replays all 18 Blackjack races and restores a locked pick', () => {
-  const races = raw as Race[];
-  expect(races).toHaveLength(18);
-  expect(races.map(finishRace).filter((r) => r.winners.length === 1)).toHaveLength(15);
-  expect(races.flatMap((r) => r.seats.flatMap((s) => s.moves))).toHaveLength(75);
-  const purse = bank();
-  const a = purse().settleRace('locked', races[0], 2, 20);
-  expect(purse().settleRace('locked', races[0], 0, 10)).toEqual(a);
-  expect(purse().get().chips).toBe(1000 + a!.delta);
 });

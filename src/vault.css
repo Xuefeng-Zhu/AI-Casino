@@ -250,7 +250,6 @@
 }
 .vh-item,
 .vh-sentry,
-.vh-actors,
 .vh-next {
   position: absolute;
   width: 61%;
@@ -278,35 +277,130 @@
   color: #ff9d8a;
   animation: vh-scan 1.2s steps(4) infinite alternate;
 }
-.vh-actors {
-  width: 80%;
-  gap: 5%;
-  z-index: 1;
-  filter: drop-shadow(0 0 5px #79bee4aa);
+.vh-map {
+  position: relative;
+  --gutter: 6px;
 }
-.vh-actors b,
-.vh-crew b {
-  display: grid;
-  place-items: center;
+.vh-cast {
+  position: absolute;
+  inset: var(--gutter);
+  pointer-events: none;
+  z-index: 1;
+}
+.vh-cell {
+  position: absolute;
+  width: calc(100% / 7);
+  height: calc(100% / 6);
+  transition:
+    left 0.22s cubic-bezier(0.25, 0.7, 0.5, 1),
+    top 0.22s ease-out;
+}
+.vh-figure {
+  position: absolute;
+  inset: 2%;
+  display: block;
+  transition:
+    inset 0.16s ease,
+    width 0.16s ease;
+}
+.vh-figure.out {
+  filter: grayscale(0.8);
+  opacity: 0.6;
+}
+.vh-figure[data-size='2'],
+.vh-figure[data-size='3'] {
+  inset: auto;
+  width: 59%;
   aspect-ratio: 1;
-  color: #201325;
-  width: 58%;
-  border: 2px solid #150e25;
-  box-shadow: 0 2px #120e1c;
-  font: 900 15px system-ui;
-  min-width: 0;
 }
-.vh-actors.multiple {
-  width: 95%;
-  gap: 0;
+.vh-figure[data-size='2'][data-slot='0'] {
+  top: 8%;
+  left: 0;
 }
-.vh-actors b.chosen {
-  outline: 2px solid #fff6d3;
-  z-index: 1;
+.vh-figure[data-size='2'][data-slot='1'] {
+  bottom: 6%;
+  right: 0;
 }
-.vh-sentry.frozen {
-  filter: hue-rotate(183deg);
+.vh-figure[data-size='3'] {
+  width: 53%;
 }
+.vh-figure[data-size='3'][data-slot='0'] {
+  top: -3%;
+  left: 23.5%;
+}
+.vh-figure[data-size='3'][data-slot='1'] {
+  bottom: 1%;
+  left: 0;
+}
+.vh-figure[data-size='3'][data-slot='2'] {
+  bottom: 1%;
+  right: 0;
+}
+.vh-figure.conflict {
+  scale: 0.86;
+  translate: 0 -8%;
+}
+.vh .vh-sentry {
+  width: 85%;
+}
+.vh .vh-sentry.shared {
+  width: 38%;
+  right: 0;
+  top: 0;
+  bottom: auto;
+}
+.vh .vh-mini,
+.vh .vh-portrait {
+  display: inline-block;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  vertical-align: middle;
+}
+.vh .vh-portrait {
+  width: 42px;
+  height: 42px;
+}
+.vh .vh-mini svg,
+.vh .vh-portrait svg {
+  width: 100%;
+  height: 100%;
+}
+.vh-report strong,
+.vh-progress strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.vh .vh-crew {
+  padding-block: 2px;
+}
+@media (max-width: 860px) {
+  .vh-map {
+    --gutter: 3.5px;
+  }
+  .vh .vh-mini {
+    width: 23px;
+    height: 23px;
+  }
+  .vh .vh-portrait {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-width: 390px) {
+  .vh .vh-pick .vh-portrait {
+    width: 27px;
+    height: 27px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vh-figure,
+  .vh-cell {
+    transition: none;
+  }
+}
+
 .vh .goal .vh-item {
   animation: vh-shine 1.2s ease-in-out infinite alternate;
 }
@@ -432,9 +526,7 @@
   display: grid;
   gap: 7px;
 }
-.vh-crew b {
-  width: 26px;
-}
+
 .vh-crew strong {
   margin-right: auto;
 }
@@ -589,10 +681,7 @@
   .vh-side .ac-bet button:not(.ac-go) {
     min-width: 36px;
   }
-  .vh-actors b {
-    font-size: 12px;
-    border-width: 1px;
-  }
+
   .vh-crew {
     min-height: 36px !important;
     padding: 4px 10px !important;
@@ -602,35 +691,24 @@
   }
 }
 
-.vh-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  font: 800 13px system-ui;
-  color: #120921;
+.vh-pick {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
 }
+.vh-pick .vh-crew {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  gap: 3px 6px;
+  padding: 7px 2px !important;
+}
+.vh-pick .vh-crew > span:last-child {
+  grid-column: 1/-1;
+  color: #ffe0a1;
+  font-size: 0.88em;
+}
+
 @media (max-width: 860px) {
-  .vh-pick {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
-  }
-  .vh-pick .vh-crew {
-    display: grid;
-    grid-template-columns: auto auto;
-    justify-content: center;
-    gap: 3px 6px;
-    padding: 7px 2px !important;
-  }
-  .vh-pick .vh-crew span {
-    grid-column: 1/-1;
-    color: #ffe0a1;
-    font-size: 0.88em;
-  }
-  .vh-pick .vh-crew b {
-    width: 19px;
-    font-size: 11px;
-  }
   .vh-selecting {
     display: none;
   }
@@ -668,6 +746,13 @@
   grid-template-columns: 1.4fr 1fr 1fr;
   gap: 5px;
 }
+.vh-source:has(> :nth-child(4)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vh-pick .vh-crew strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .vh-source button,
 .vh-options .vh-alert {
   min-height: 36px;
@@ -684,11 +769,11 @@
   color: #ffc19a;
   border-color: #dc7657;
 }
-.vh-alert .vh-icon {
+.vh-alert .vh-mini {
   width: 20px;
   height: 20px;
 }
-.vh-alert span {
+.vh-alert span:last-child {
   margin-left: auto;
   font-size: 0.87em;
 }
@@ -758,5 +843,75 @@
   }
   .ac-heistRace .vh-body:has(.vh-options) {
     gap: 8px;
+  }
+}
+
+.vh-item.shared:has(.vh-exit) {
+  top: 2%;
+  bottom: auto;
+  width: 26%;
+  z-index: 0;
+}
+.vh-tile:has(.vh-item.shared .vh-exit) {
+  box-shadow: inset 0 0 0 2px #55efbc;
+}
+
+.vh-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.vh-controls .id-bar {
+  width: auto;
+  margin: 0;
+}
+.vh-controls + .vh-layout {
+  margin-top: 20px;
+}
+@media (min-width: 861px) {
+  .vh .vh-pick .vh-crew {
+    font-size: 18px;
+  }
+  .vh .vh-pick .vh-portrait {
+    width: 31px;
+    height: 31px;
+  }
+  .vh .vh-body:has(.vh-pick) {
+    gap: 8px;
+    padding: 12px;
+  }
+  .vh .vh-body:has(.vh-pick) .ac-bet .ac-go {
+    width: auto;
+    min-height: 42px;
+    margin-top: 0;
+    font-size: 1em;
+  }
+  .vh .vh-body:has(.ac-result) {
+    gap: 9px;
+  }
+  .vh .vh-body .ac-result {
+    flex-direction: row;
+    padding-block: 4px;
+  }
+}
+.vh .vh-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ac .ac-salon .ac-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ac .ac-salon .ac-seat {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ac .ac-salon .ac-seat > span:first-child {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+@media (max-width: 480px) {
+  .vh .vh-pick .vh-crew {
+    font-size: 15px;
   }
 }

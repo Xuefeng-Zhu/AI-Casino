@@ -1,0 +1,44 @@
+.ac .hall-report-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.pt a.hall-link,
+.ac a.hall-link {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  min-height: 40px;
+  border: 2px solid #c69254;
+  border-radius: 4px;
+  background: #412140;
+  color: #ffe295;
+  box-shadow:
+    inset 0 2px #ffffff25,
+    inset 0 -3px #1a0c27,
+    0 2px #12081d;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pt a.hall-link:is(:hover, :focus-visible),
+.ac a.hall-link:is(:hover, :focus-visible) {
+  background: #752449;
+  border-color: #ffde82;
+  color: #fff4d1;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .pt a.hall-link span {
+    display: none;
+  }
+}

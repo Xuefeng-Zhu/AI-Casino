@@ -1,6 +1,8 @@
 import { arcadeTitle, isArcade, type ArcadeMode, games, clubModes, picksByGame, type ClubMode } from './games';
 import { finishRace, raceDelta, type Race } from './raceRules';
+import { validDerbyDelta } from './derbyForm';
 import { useSyncExternalStore } from 'react';
+import { reportProblem } from './monitor';
 import { assess, challenges, demos } from './lab';
 import type { Sample, Text } from './lab';
 
@@ -22,7 +24,28 @@ export type Hand<M extends TableMode = Mode> = {
   race?: { fixture: string; seat: number; winners: number[] };
   margin?: number; // score gap, set only on bold "Win by 2+" showdown bets
 };
-export type Ticket = { id: string; hand: Hand<TableMode>; pick: 0 | 1; stake: number; delta: number; at: number };
+export const DERBY_BONUS = 5;
+export type DerbyGuess = { actual: number; guess: number };
+
+function validGuess(g: DerbyGuess) {
+  return [0, 1, 2].includes(g?.actual) && [0, 1, 2].includes(g?.guess);
+}
+
+export function derbyBonus(g?: DerbyGuess): number {
+  if (g === undefined) return 0;
+  if (!validGuess(g)) throw new RangeError('Invalid derby guess');
+  return g.guess === g.actual ? DERBY_BONUS : 0;
+}
+
+export type Ticket = {
+  id: string;
+  hand: Hand<TableMode>;
+  pick: 0 | 1;
+  stake: number;
+  delta: number;
+  at: number;
+  derbyGuess?: DerbyGuess;
+};
 type Purse = { chips: number; history: Ticket[] }; // history is newest first
 type Disk = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -199,6 +222,7 @@ function isTicket(t: any): t is Ticket {
     [h.title, h.prompt, h.question, h.left, h.right, h.clue, h.verdict].every(isText) &&
     [0, 1, null].includes(h.winner) &&
     Array.isArray(h.sampleIds) &&
+    (t.derbyGuess === undefined || (h.mode === 'derby' && validGuess(t.derbyGuess))) &&
     (h.margin === undefined || (h.mode === 'showdown' && Number.isSafeInteger(h.margin) && h.margin >= 0))
   );
 }
@@ -225,7 +249,8 @@ export function createPurse(getDisk: () => Disk) {
     if (blocked) return purse;
     try {
       return parsePurse(getDisk().getItem(PURSE_KEY));
-    } catch {
+    } catch (error) {
+      reportProblem('wallet-read', error);
       blocked = true;
       return purse;
     }
@@ -238,11 +263,19 @@ export function createPurse(getDisk: () => Disk) {
     if (!blocked) {
       try {
         getDisk().setItem(PURSE_KEY, JSON.stringify(next));
-      } catch {
+      } catch (error) {
+        reportProblem('wallet-save', error);
         blocked = true;
       }
     }
     show(next);
+  };
+
+  const commit = (latest: Purse, ticket: Ticket) => {
+    const chips = latest.chips + ticket.delta;
+    if (!Number.isSafeInteger(chips) || chips < 0) throw new RangeError('Invalid chip balance');
+    save({ chips, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
+    return ticket;
   };
 
   purse = read();
@@ -271,8 +304,7 @@ export function createPurse(getDisk: () => Disk) {
       const wager = Math.min(stake, latest.chips);
       const delta = payout(hand.winner, pick, wager, hand.margin);
       const ticket: Ticket = { id: hand.key, hand, pick, stake: wager, delta, at: Date.now() };
-      save({ chips: latest.chips + delta, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
-      return ticket;
+      return commit(latest, ticket);
     },
 
     settleArcade: (
@@ -282,6 +314,7 @@ export function createPurse(getDisk: () => Disk) {
       delta: number,
       left: Text,
       right: Text,
+      guess?: DerbyGuess,
     ): Ticket | null => {
       const latest = read();
       const prior = latest.history.find((t) => t.id === key);
@@ -290,11 +323,17 @@ export function createPurse(getDisk: () => Disk) {
         return prior;
       }
       const race = mode === 'derby' || mode === 'heistRace';
+      // Only Derby accepts a side bet. The base result still decides the winner.
+      const net = delta + derbyBonus(guess);
       if (
         !key ||
+        (guess !== undefined && mode !== 'derby') ||
         !isArcade(mode) ||
         ![10, 20, 50].includes(stake) ||
-        !(race ? [-stake, 0, 2 * stake] : [-stake, stake]).includes(delta)
+        !(mode === 'derby'
+          ? validDerbyDelta(stake, delta)
+          : (race ? [-stake, 0, 2 * stake] : [-stake, stake]).includes(delta)) ||
+        !Number.isSafeInteger(latest.chips + net)
       )
         throw Error('Invalid arcade result');
       if (stake > latest.chips) {
@@ -316,9 +355,9 @@ export function createPurse(getDisk: () => Disk) {
         winner: delta > 0 ? 0 : delta < 0 ? 1 : null,
         sampleIds: [],
       };
-      const ticket: Ticket = { id: key, hand, pick: 0, stake, delta, at: Date.now() };
-      save({ chips: latest.chips + delta, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
-      return ticket;
+      const ticket: Ticket = { id: key, hand, pick: 0, stake, delta: net, at: Date.now() };
+      if (guess) ticket.derbyGuess = { ...guess };
+      return commit(latest, ticket);
     },
     settlePoker: (
       key: string,
@@ -326,7 +365,7 @@ export function createPurse(getDisk: () => Disk) {
       net: number[],
       stake: number,
       seat?: number,
-      club?: { kind: 'dice' | 'flower'; winners: number[] },
+      table?: { kind: 'dice' | 'flower'; winners: number[] } | { kind: 'holdem'; stacks: readonly number[] },
     ): Ticket | null => {
       const latest = read();
       const prior = latest.history.find((t) => t.id === key);
@@ -345,20 +384,35 @@ export function createPurse(getDisk: () => Disk) {
         (!watch && (net[0] < -stake || net[0] > 3 * stake))
       )
         throw Error('Invalid table settlement');
+      const stacks = table?.kind === 'holdem' ? table.stacks : undefined;
+      // Keep original seat indices. A player who busts on this hand still participated.
+      const active = net.flatMap((_, i) => (stacks?.[i] === 0 ? [] : [i]));
+      if (
+        stacks &&
+        (stacks.length !== net.length ||
+          active.length < 2 ||
+          stacks.some((n, i) => !Number.isSafeInteger(n) || n < 0 || n + net[i] < 0 || (n === 0 && net[i] !== 0)) ||
+          stacks.reduce((a, b) => a + b, 0) > 200 * names.length ||
+          (watch ? !active.includes(seat) : stacks[0] !== stake))
+      )
+        throw Error('Invalid opening stacks');
       if (watch && latest.chips < stake) {
         show(latest);
         return null;
       }
-      const winners = club?.winners ?? net.flatMap((n, i) => (n === Math.max(...net) ? [i] : []));
+      const best = Math.max(...active.map((i) => net[i]));
+      const winners = table && table.kind !== 'holdem' ? table.winners : active.filter((i) => net[i] === best);
       if (
         !winners.length ||
         new Set(winners).size !== winners.length ||
         winners.some((i) => !Number.isInteger(i) || i < 0 || i >= names.length)
       )
         throw Error('Invalid champion');
-      const delta = watch ? raceDelta(winners, seat, stake) : Math.max(-latest.chips, net[0]);
+      const delta = watch
+        ? Math.min(raceDelta(winners, seat, stake), (active.length - 1) * stake)
+        : Math.max(-latest.chips, net[0]);
       const top = winners.map((i) => names[i]).join(' + ');
-      const game = club?.kind ?? 'holdem';
+      const game = table?.kind ?? 'holdem';
       const hand: Hand<'holdem' | 'pokerRace' | ClubMode> = {
         mode: watch ? picksByGame[game] : game,
         key,
@@ -376,8 +430,7 @@ export function createPurse(getDisk: () => Disk) {
         sampleIds: [],
       };
       const ticket: Ticket = { id: key, hand, pick: 0, stake, delta, at: Date.now() };
-      save({ chips: latest.chips + delta, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
-      return ticket;
+      return commit(latest, ticket);
     },
     // A three-way call settles as the selected seat against the field.
     settleRace: (key: string, race: Race, seat: number, stake: number): Ticket | null => {
@@ -415,8 +468,7 @@ export function createPurse(getDisk: () => Disk) {
         sampleIds: [],
       };
       const ticket: Ticket = { id: key, hand, pick: 0, stake, delta, at: Date.now() };
-      save({ chips: latest.chips + delta, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
-      return ticket;
+      return commit(latest, ticket);
     },
     /** Settles a blackjack duel once per deal. Nets are in stake units; only the player's net moves chips. */
     settleDuel: (
@@ -443,8 +495,7 @@ export function createPurse(getDisk: () => Disk) {
       const winner = playerNet === aiNet ? null : playerNet > aiNet ? 0 : 1;
       const hand = duelEntry(id, stake, winner, delta, aiNet * stake, rival, same);
       const ticket: Ticket = { id, hand, pick: 0, stake, delta, at: Date.now() };
-      save({ chips, history: [ticket, ...latest.history].slice(0, MAX_HISTORY) });
-      return ticket;
+      return commit(latest, ticket);
     },
     /** Restores the starting chips, only when the smallest stake is out of reach. */
     refill: () => {
@@ -458,18 +509,11 @@ export function createPurse(getDisk: () => Disk) {
 let shared: ReturnType<typeof createPurse> | undefined;
 
 export function usePurse(): Purse & {
-  settle: (hand: Hand, pick: 0 | 1, stake: number) => Ticket;
+  settle: ReturnType<typeof createPurse>['settle'];
   settleArcade: ReturnType<typeof createPurse>['settleArcade'];
-  settlePoker: (
-    key: string,
-    names: string[],
-    net: number[],
-    stake: number,
-    seat?: number,
-    club?: { kind: 'dice' | 'flower'; winners: number[] },
-  ) => Ticket | null;
-  settleRace: (key: string, race: Race, seat: number, stake: number) => Ticket | null;
-  settleDuel: (id: string, stake: number, playerNet: number, aiNet: number, rival?: string, same?: boolean) => Ticket;
+  settlePoker: ReturnType<typeof createPurse>['settlePoker'];
+  settleRace: ReturnType<typeof createPurse>['settleRace'];
+  settleDuel: ReturnType<typeof createPurse>['settleDuel'];
   refill: () => void;
 } {
   const store = (shared ??= createPurse(() => window.localStorage));

@@ -1,4 +1,5 @@
 import './showdown.css';
+import { useIdentity, ArenaIdentity } from './identity';
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './lab';
 import { usePurse } from './parlor';
@@ -9,8 +10,7 @@ import { beep, calm, celebrate, loudBeep } from './tableFx';
 const STAKES = [10, 25, 50];
 const FLIPS = 5;
 const SETTLED = FLIPS + 1; // one extra step lets the last answer land before the verdict
-const SIDES = [0, 1] as const;
-const LETTERS = ['A', 'B'];
+
 const caseHref = (id: string) => `#case/${encodeURIComponent(id)}`;
 
 /** Study both records, back a side, then watch five stored answers each, one pair at a time. */
@@ -29,8 +29,12 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
   const corners = useRef<(HTMLButtonElement | null)[]>([]);
   const t = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
-  const { hand, challenge, sides, form } = bout;
+  const { hand, challenge, form } = bout;
   const done = ticket !== null && step >= SETTLED;
+  const mask=useIdentity(hand.key,bout.sides.map(s=>s.name),lang,{pick,demo:true});
+  const order=mask.order as (0|1)[];
+  const sides=bout.sides.map((s,i)=>({...s,name:done?s.name:mask.name(i)}));
+  const ordered=order.map(i=>sides[i]);
   const flipped = Math.min(step, FLIPS);
   const score = sides.map((side) => side.hits.slice(0, flipped).filter(Boolean).length);
   const broke = chips < STAKES[0];
@@ -61,7 +65,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
     setBold(false);
     setTicket(null);
     setStep(0);
-    requestAnimationFrame(() => corners.current[0]?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.sd-ring .sd-side')?.focus());
   };
 
   useEffect(() => {
@@ -103,7 +107,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
       if (side !== null) {
         if (ticket) return;
         e.preventDefault();
-        choose(side);
+        choose(order[side]);
         focusAction();
       } else if (e.key === 'Enter') {
         const control = (e.target as Element).closest?.('a, button');
@@ -127,7 +131,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
         ? t(`${tie} · Chips back`, `${tie} · 退回筹码`)
         : t(`${tie} · Need 2 · ${delta}`, `${tie} · 需净胜 2 · ${delta}`);
     }
-    const name = LETTERS[winner];
+    const name = sides[winner].name;
     if (ticket.pick === winner && ticket.delta < 0) {
       return t(`${name} by ${margin} · Need 2 · ${delta}`, `${name} 仅胜 ${margin} · 需净胜 2 · ${delta}`);
     }
@@ -159,6 +163,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
       </div>
       <small className="pt-demo" title={t('Results are synthetic', '结果为合成数据')}>{t('Demo', '演示')}</small>
 
+      <ArenaIdentity mask={mask} locked={!!ticket} revealed={done} reset={()=>{setBout(dealBout(history));setPick(null);}}/>
       <button className="sd-bill" type="button" aria-haspopup="dialog" onClick={() => question.current?.showModal()}>
         <small>{challenge.category[lang]}</small>
         <strong>{challenge.title[lang]}</strong>
@@ -167,7 +172,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
       </button>
 
       <div className="sd-ring" role="group" aria-label={t('Who gets more right?', '谁答对更多？')}>
-        {SIDES.flatMap((side) => {
+        {order.flatMap((side,position) => {
           const fighter = sides[side];
           const state = `${(ticket ? ticket.pick : pick) === side ? ' picked' : ''}${done && hand.winner === side ? ' victor' : ''}`;
           const corner = (
@@ -178,7 +183,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
               type="button"
               aria-pressed={(ticket ? ticket.pick : pick) === side}
               disabled={ticket !== null}
-              aria-keyshortcuts={side === 0 ? '1 ArrowLeft' : '2 ArrowRight'}
+              aria-keyshortcuts={position === 0 ? '1 ArrowLeft' : '2 ArrowRight'}
               onClick={() => choose(side)}
             >
               <strong>{fighter.name}</strong>
@@ -207,7 +212,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
               </small>
             </button>
           );
-          if (side === 1) return [corner];
+          if (position === 1) return [corner];
           return [
             corner,
             <button key="scout" className="sd-scout" type="button" aria-haspopup="dialog" onClick={() => book.current?.showModal()}>
@@ -249,7 +254,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
               <button ref={action} className="pt-primary" type="button" disabled={pick === null} onClick={lock}>
                 {pick === null
                   ? t('Pick a side', '选择一方')
-                  : t(`Back ${LETTERS[pick]} +${bold ? stake * 2 : stake}`, `押 ${LETTERS[pick]} +${bold ? stake * 2 : stake}`)}
+                  : t(`Back ${sides[pick].name} +${bold ? stake * 2 : stake}`, `押 ${sides[pick].name} +${bold ? stake * 2 : stake}`)}
                 <small style={{ display: 'block', fontSize: 'max(14px, .5em)' }}>
                   {bold ? t('Tie or by 1: you lose', '平局或仅胜 1：算输') : t('Tie: chips back', '平局：退回筹码')}
                 </small>
@@ -261,7 +266,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
           <>
             {/* One element throughout, so screen readers hear each score and the verdict. */}
             <strong role="status" className={done ? `sd-verdict ${tone}` : 'sd-live'}>
-              {done ? verdict() : `A ${score[0]}–${score[1]} B`}
+              {done ? verdict() : `${ordered[0].name} ${score[order[0]]}–${score[order[1]]} ${ordered[1].name}`}
             </strong>
             {done ? (
               <>
@@ -302,7 +307,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
           <thead>
             <tr>
               <th scope="col">{t('Challenge', '题目')}</th>
-              {sides.map(({ name, wins, draws, losses }) => (
+              {ordered.map(({ name, wins, draws, losses }) => (
                 <th key={name} scope="col">
                   {name}<br />
                   <small>{t(`${wins}W ${draws}D ${losses}L`, `${wins}胜 ${draws}平 ${losses}负`)}</small>
@@ -319,7 +324,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
                     <small className="sd-same"><b>{t('Same type', '同类题')}</b> {past.change[lang]}</small>
                   )}
                 </th>
-                {SIDES.map((side) => (
+                {order.map((side) => (
                   <td key={side} className={scores[side] > scores[1 - side] ? 'hot' : undefined}>{scores[side]}/{FLIPS}</td>
                 ))}
               </tr>
@@ -328,7 +333,7 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
         </table>
         <p>
           <strong>{t('This question, original version', '本题原题')}</strong><br />
-          {sides.map(({ name, before }) => `${name} ${before}/${FLIPS}`).join(' · ')}
+          {ordered.map(({ name, before }) => `${name} ${before}/${FLIPS}`).join(' · ')}
         </p>
         <button className="pt-primary" type="button" onClick={() => book.current?.close()}>{t('Close', '关闭')}</button>
       </dialog>
@@ -343,22 +348,22 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
           </p>
           <p className="sd-shift">
             <strong>{t('Correct answers, original → changed', '答对次数，原题 → 改后')}</strong><br />
-            {sides.map(({ name, before }, i) => (
+            {order.map((i) => {const {name,before}=sides[i];return (
               <span key={name}>{name} {before}/{FLIPS} → {score[i]}/{FLIPS}</span>
-            ))}
+            );})}
           </p>
           <table className="sd-book">
             <thead>
               <tr>
                 <th scope="col">{t('Answer', '回答')}</th>
-                {sides.map(({ name }) => <th key={name} scope="col">{name}</th>)}
+                {ordered.map(({ name }) => <th key={name} scope="col">{name}</th>)}
               </tr>
             </thead>
             <tbody>
               {Array.from({ length: FLIPS }, (_, i) => (
                 <tr key={i}>
                   <th scope="row">{i + 1}</th>
-                  {sides.map(({ name, answers, hits }) => (
+                  {ordered.map(({ name, answers, hits }) => (
                     <td key={name} className={hits[i] ? 'hot' : undefined}>{answers[i]} {hits[i] ? '✓' : '×'}</td>
                   ))}
                 </tr>
@@ -366,12 +371,12 @@ export function Showdown({ lang, toggle }: { lang: Lang; toggle: () => void }) {
             </tbody>
           </table>
           <p>
-            {hand.sampleIds.map((id, i) => (
+            {order.map((i,position)=>{const id=hand.sampleIds[i];return (
               <span key={id}>
-                {i > 0 && ' · '}
+                {position > 0 && ' · '}
                 <a href={caseHref(id)} target="_blank" rel="noopener"><u>{t(`${sides[i].name} evidence ↗`, `${sides[i].name} 证据 ↗`)}</u></a>
               </span>
-            ))}
+            );})}
           </p>
           <button className="pt-primary" type="button" onClick={() => replay.current?.close()}>{t('Close', '关闭')}</button>
         </dialog>

@@ -68,6 +68,10 @@
 .pt.race .bj-rail {
   top: 91%;
 }
+.pt.race .bj-rail a.pt-primary {
+  display: grid;
+  place-items: center;
+}
 .pt.race .pt-chip {
   --s: min(8.5vh, 6vw);
 }

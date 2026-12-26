@@ -1,6 +1,9 @@
+import { HedraArena } from './HedraArena';
+import { hedraEnabled } from './hedraGames';
 import './table.css';
 import { useEffect, useRef, useState } from 'react';
-import { challenges, demos } from './lab';
+import { useIdentity, ArenaIdentity } from './identity';
+import { assess, challenges, demos } from './lab';
 import type { Lang, Text } from './lab';
 import { deal, usePurse } from './parlor';
 import type { Mode, Ticket } from './parlor';
@@ -46,6 +49,15 @@ function Game({ lang, toggle, mode }: Props) {
   const broke = chips < STAKES[0];
   const stake = wanted <= chips ? wanted : (STAKES.filter((s) => s <= chips).at(-1) ?? STAKES[0]);
   const sample = demos.find((s) => s.id === hand.sampleIds[0]);
+  const participants = hand.sampleIds.map((id) => demos.find((d) => d.id === id)!);
+  const mask = useIdentity(
+    hand.key,
+    participants.map((s) => s.model),
+    lang,
+    { pick, demo: true },
+  );
+  const order = mask.order as (0 | 1)[];
+  const scores = participants.map(assess);
   const challenge = challenges.find((c) => c.id === sample?.challengeId);
   // The purse settles at once, so hide the change until the reveal.
   const balance = ticket && !shown ? chips - ticket.delta : chips;
@@ -54,7 +66,10 @@ function Game({ lang, toggle, mode }: Props) {
     if (!ticket) return;
     const still = calm();
     if (!still) {
-      spinner.current?.animate({ scale: ['1 1', '0 1', '1 1'] }, { duration: 300, iterations: Infinity, easing: 'steps(6)' });
+      spinner.current?.animate(
+        { scale: ['1 1', '0 1', '1 1'] },
+        { duration: 300, iterations: Infinity, easing: 'steps(6)' },
+      );
     }
     const timer = setTimeout(() => setShown(true), still ? 300 : 1500);
     return () => clearTimeout(timer);
@@ -73,7 +88,8 @@ function Game({ lang, toggle, mode }: Props) {
   const lock = () => {
     if (ticket || broke) return;
     beep(220, 330);
-    setTicket(settle(hand, pick, stake));
+    const [left, right] = participants.map((s) => ({ en: s.model, zh: s.model }));
+    setTicket(settle({ ...hand, left, right }, pick, stake));
   };
   const nextRound = () => {
     beep(440);
@@ -92,9 +108,11 @@ function Game({ lang, toggle, mode }: Props) {
   }[tone];
 
   return (
-    <main className="pt" lang={lang}>
+    <main className="pt arena-blind" lang={lang}>
       <div className="pt-scene" aria-hidden="true" />
-      <a className="pt-lobby" href="#lobby">‹ {t('Lobby', '大厅')}</a>
+      <a className="pt-lobby" href="#lobby">
+        ‹ {t('Lobby', '大厅')}
+      </a>
       <button className="pt-lang" type="button" onClick={toggle} lang={lang === 'zh' ? 'en' : 'zh'}>
         {t('中文', 'English')}
       </button>
@@ -103,11 +121,24 @@ function Game({ lang, toggle, mode }: Props) {
         <i className="pt-coin" aria-hidden="true" />
         <strong>{balance.toLocaleString('en-US')}</strong>
       </div>
-      <small className="pt-demo" title={t('Results are synthetic', '结果为合成数据')}>{t('Demo', '演示')}</small>
+      <small className="pt-demo" title={t('Results are synthetic', '结果为合成数据')}>
+        {t('Demo', '演示')}
+      </small>
 
+      <ArenaIdentity
+        mask={mask}
+        locked={!!ticket}
+        revealed={shown}
+        reset={() => {
+          setHand(deal(mode, history));
+          setPick(0);
+        }}
+      />
       <button className="pt-ticket" type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
         <strong>{hand.title[lang]}</strong>
-        <span>{hand.clue[lang]}</span>
+        <span>
+          {t('Before', '改题前')} · {order.map((i) => scores[i].before + '/' + scores[i].total).join(' vs ')}
+        </span>
         <em>{t('Read question', '查看题目')}</em>
       </button>
       <h2 className="pt-question">{hand.question[lang]}</h2>
@@ -115,17 +146,20 @@ function Game({ lang, toggle, mode }: Props) {
       {!ticket && (
         <>
           <div className="pt-zones" role="group" aria-label={hand.question[lang]}>
-            {([0, 1] as const).map((side) => (
+            {order.map((side, position) => (
               <button
                 key={side}
-                ref={side === 0 ? firstZone : undefined}
+                ref={position === 0 ? firstZone : undefined}
                 type="button"
                 className={`pt-zone${pick === side ? ' chosen' : ''}`}
                 aria-pressed={pick === side}
-                onClick={() => { beep(392); setPick(side); }}
+                onClick={() => {
+                  beep(392);
+                  setPick(side);
+                }}
               >
                 {pick === side && !broke && <i className="pt-chip" data-value={stake} aria-hidden="true" />}
-                <strong>{(side === 0 ? hand.left : hand.right)[lang]}</strong>
+                <strong>{mask.name(side)}</strong>
               </button>
             ))}
           </div>
@@ -139,15 +173,27 @@ function Game({ lang, toggle, mode }: Props) {
                 aria-label={t(`Stake ${value}`, `下注 ${value}`)}
                 aria-pressed={stake === value && !broke}
                 disabled={value > chips}
-                onClick={() => { beep(520); setWanted(value); }}
+                onClick={() => {
+                  beep(520);
+                  setWanted(value);
+                }}
               />
             ))}
             {broke ? (
-              <button className="pt-primary" type="button" onClick={() => { beep(440, 660); refill(); }}>
+              <button
+                className="pt-primary"
+                type="button"
+                onClick={() => {
+                  beep(440, 660);
+                  refill();
+                }}
+              >
                 {t('Refill chips', '补充筹码')}
               </button>
             ) : (
-              <button className="pt-primary" type="button" onClick={lock}>{t('Lock pick', '锁定')}</button>
+              <button className="pt-primary" type="button" onClick={lock}>
+                {t('Lock pick', '锁定')}
+              </button>
             )}
           </div>
         </>
@@ -164,14 +210,17 @@ function Game({ lang, toggle, mode }: Props) {
         <>
           <section className={`pt-result ${tone}`} id="pt-result">
             <strong>{headline}</strong>
-            <p>{hand.verdict[lang]}</p>
+            <p>
+              {order.map((i) => participants[i].model + ' ' + scores[i].after + '/' + scores[i].total).join(' · ')}
+              {hand.winner === null ? t(' · Tie', ' · 平局') : ''}
+            </p>
           </section>
           <div className="pt-actions">
-            {hand.sampleIds.map((id, i) => (
-              <a key={id} href={`#case/${encodeURIComponent(id)}`}>
+            {order.map((i) => (
+              <a key={i} href={`#case/${encodeURIComponent(hand.sampleIds[i])}`}>
                 {hand.sampleIds.length === 1
                   ? t('See evidence', '查看证据')
-                  : t(`${[hand.left, hand.right][i].en} evidence`, `${[hand.left, hand.right][i].zh} 证据`)}
+                  : t(`${participants[i].model} evidence`, `${participants[i].model} 证据`)}
               </a>
             ))}
             <button ref={next} className="pt-primary" type="button" aria-describedby="pt-result" onClick={nextRound}>
@@ -183,10 +232,26 @@ function Game({ lang, toggle, mode }: Props) {
 
       <dialog className="pt-dialog" ref={dialog} aria-labelledby="pt-dialog-title">
         <h2 id="pt-dialog-title">{hand.title[lang]}</h2>
-        {challenge && <p><strong>{t('Original', '原题')}</strong><br />{challenge.original[lang]}</p>}
-        <p><strong>{t('Changed', '改后')}</strong><br />{hand.prompt[lang]}</p>
-        <p><strong>{t('Rules', '规则')}</strong><br />{rules[mode][lang]}</p>
-        <button className="pt-primary" type="button" onClick={() => dialog.current?.close()}>{t('Close', '关闭')}</button>
+        {challenge && (
+          <p>
+            <strong>{t('Original', '原题')}</strong>
+            <br />
+            {challenge.original[lang]}
+          </p>
+        )}
+        <p>
+          <strong>{t('Changed', '改后')}</strong>
+          <br />
+          {hand.prompt[lang]}
+        </p>
+        <p>
+          <strong>{t('Rules', '规则')}</strong>
+          <br />
+          {rules[mode][lang]}
+        </p>
+        <button className="pt-primary" type="button" onClick={() => dialog.current?.close()}>
+          {t('Close', '关闭')}
+        </button>
       </dialog>
     </main>
   );
@@ -194,6 +259,9 @@ function Game({ lang, toggle, mode }: Props) {
 
 /** Switching tables starts a fresh hand. */
 export function Table(props: Props) {
+  const [demo, useDemoMode] = useState(false);
+  if (hedraEnabled && !demo)
+    return <HedraArena key={props.mode} {...props} title={names[props.mode]} demo={() => useDemoMode(true)} />;
   if (props.mode === 'trap') return <Trap lang={props.lang} toggle={props.toggle} />;
   if (props.mode === 'showdown') return <Showdown lang={props.lang} toggle={props.toggle} />;
   return <Game key={props.mode} {...props} />;

@@ -1,0 +1,225 @@
+.id-bar,
+.id-reveal {
+  width: 100%;
+  max-width: 910px;
+  min-width: 0;
+  margin: 6px auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #ffefcf;
+  text-align: center;
+  line-height: 1.14;
+  font:
+    400 21px/1.08 'Jersey 10',
+    system-ui,
+    sans-serif;
+  text-shadow: none;
+  box-sizing: border-box;
+}
+:is(.id-bar, .id-reveal):lang(zh) {
+  font:
+    700 14px/1.3 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+}
+
+.id-flips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.id-bar > span {
+  font:
+    600 12px/1.3 Inter,
+    system-ui,
+    sans-serif;
+  color: #ebdeee;
+  background: #20132cdd;
+  padding: 4px 8px;
+}
+:is(.pt, .ac, body) .id-bar button {
+  color: #f9e7ff;
+  background: #382343;
+  border: 1px solid #936793;
+  border-radius: 3px;
+  min-height: 34px;
+  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 2px #ffffff20,
+    inset 0 -3px #10081655,
+    0 2px #140b1f;
+  gap: 6px;
+  line-height: 1.04;
+  text-shadow: none;
+  cursor: pointer;
+  font: inherit;
+}
+:is(.pt, .ac, body) .id-bar button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+:is(.pt, .ac, body) .id-bar button:is(:hover, [aria-pressed='true']) {
+  color: #fff5bc;
+  border-color: #ffd37b;
+  background: #135d54;
+}
+:is(.pt, .ac, body) .id-bar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.id-reveal {
+  background: linear-gradient(180deg, #372147, #22172e);
+  border: 2px solid #a57c62;
+  box-shadow:
+    inset 0 2px #553354,
+    0 3px #0f0b1d;
+  padding: 7px 9px;
+  column-gap: 14px;
+}
+.id-bar button[aria-pressed='true'] svg {
+  color: #98ffe0;
+}
+.id-flips span {
+  background: #1d132d;
+  padding: 5px 8px;
+  border: 1px solid #815379;
+  animation: id-show 0.35s ease-out backwards;
+}
+.id-flips span.id-picked {
+  border-color: #efba64;
+  color: #fddb92;
+}
+.id-flips b {
+  color: #97f5df;
+  font: inherit;
+}
+@keyframes id-show {
+  from {
+    transform: perspective(460px) rotateX(-90deg);
+    opacity: 0;
+  }
+  to {
+    transform: perspective(460px) rotateX(0);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .id-flips span {
+    animation: none;
+  }
+}
+@media (max-width: 650px) {
+  .id-reveal,
+  .id-bar {
+    font-size: 17px;
+    gap: 5px;
+  }
+  :is(.id-bar, .id-reveal):lang(zh) {
+    font-size: 13px;
+  }
+  :is(.pt, .ac, body) .id-bar button {
+    padding: 4px 8px;
+    min-height: 34px;
+  }
+  .id-flips span {
+    padding: 4px 6px;
+  }
+
+  .id-flips {
+    gap: 4px;
+  }
+  .id-bar > span {
+    font-size: 11px;
+  }
+
+  .id-reveal {
+    padding: 5px 4px;
+  }
+}
+
+/* The three demo tables reserve the two wings beside their central sign. */
+.pt > .arena-id {
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: max(150px, 30%);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  translate: 0 -50%;
+  padding: 0 2%;
+  pointer-events: none;
+}
+.pt > .arena-id > div {
+  width: 27%;
+  margin: 0;
+  pointer-events: auto;
+}
+.pt > .arena-id .id-bar {
+  background: #190d25ed;
+  border: 2px solid #795370;
+  padding: 7px;
+}
+.pt > .arena-id .id-bar > span {
+  width: 100%;
+  text-align: center;
+}
+.pt > .arena-id .id-reveal {
+  margin-left: auto;
+}
+
+.pt > .arena-id .id-reveal {
+  font-size: 20px;
+}
+.pt:lang(zh) > .arena-id .id-reveal {
+  font-size: 14px;
+}
+@media (min-width: 721px) and (max-width: 1000px) {
+  .pt > .arena-id .id-bar button {
+    padding: 3px 5px;
+  }
+
+  .pt > .arena-id .id-reveal {
+    font-size: 17px;
+  }
+}
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .pt:is(.trap, .sd, .arena-blind) {
+    grid-template-rows: auto auto auto;
+  }
+  .pt:is(.trap, .sd, .arena-blind) > .arena-id {
+    position: relative;
+    top: auto;
+    grid-row: 3;
+    grid-column: 1/-1;
+    display: grid;
+    padding: 23px 0 0;
+    min-height: 44px;
+    justify-content: stretch;
+    translate: none;
+  }
+  .pt > .arena-id > div {
+    width: 100%;
+    margin: 4px 0;
+  }
+  .pt > .arena-id .id-bar {
+    padding: 4px;
+  }
+  .pt > .arena-id .id-bar > span {
+    width: auto;
+  }
+
+  .pt > .arena-id .id-reveal {
+    font-size: 18px;
+  }
+}

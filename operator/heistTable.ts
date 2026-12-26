@@ -1,8 +1,9 @@
 import { maps } from '../src/heist';
-import { replay, type HeistCommand, type HeistReply, type RaceLog } from '../src/neonHeist';
+import { replay, type HeistCommand, type HeistReply, type RaceLog } from '../src/heistRace';
 import { blankLog, compete, type Runner, type Failure } from './heistPlanner';
+import { untracked, type Batch } from './sentryServer';
 type Job = { log: RaceLog; at: number; running: boolean; failure?: Failure; attempts: number };
-export function createHeistTable(provider: Runner, now = Date.now) {
+export function createHeistTable(provider: Runner, now = Date.now, batch: Batch = untracked) {
   const jobs = new Map<string, Job>();
   const error = (issue: 'expired' | 'busy'): HeistReply => ({ status: 'failed', issue, counts: [], done: [] });
   let limitedUntil = 0;
@@ -10,7 +11,7 @@ export function createHeistTable(provider: Runner, now = Date.now) {
     job.running = true;
     job.attempts++;
     job.failure = undefined;
-    void compete(job.log, provider)
+    void batch('heist', 'plan', job.attempts > 1, () => compete(job.log, provider))
       .then((failure) => {
         job.failure = failure;
         if (failure?.retryAt) limitedUntil = Math.max(limitedUntil, failure.retryAt);

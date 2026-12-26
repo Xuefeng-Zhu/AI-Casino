@@ -1,27 +1,35 @@
 import { isArcade, arcadeTitle, parseGame, games, gameFor, type GameId } from './games';
-import { lazy, Suspense } from 'react';
+import { Component, lazy, Suspense, type ReactNode } from 'react';
+import { reportProblem, startMonitoring } from './monitor';
+const HallOfFame = lazy(() => import('./HallOfFame'));
+const ClueLab = lazy(() => import('./VoteChallenge'));
 const Arcade = lazy(() => import('./Arcade'));
 const ClubTable = lazy(() => import('./ClubTable').then((m) => ({ default: m.ClubTable })));
 import { HoldemTable } from './HoldemTable';
 import './style.css';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUpRight, Globe } from 'lucide-react';
+import { botIcon, flaskIcon, Frame, sparkle } from './CasinoArt';
 const RaceTable = lazy(() => import('./RaceTable').then((m) => ({ default: m.RaceTable })));
 import { BlackjackTable } from './BlackjackTable';
-import { CaseView } from './CaseView';
-import { Explore } from './Explore';
+const CaseView = lazy(() => import('./CaseView').then((m) => ({ default: m.CaseView })));
+import { Explore, explain } from './Explore';
 import { Lobby, tables, rememberTable } from './Lobby';
 import { Play, Rounds } from './Play';
-import { Table } from './Table';
+const Table = lazy(() => import('./Table').then((m) => ({ default: m.Table })));
 import type { Lang, Text } from './lab';
 
 import type { TableMode } from './parlor';
 import { useLab } from './store';
 
-type LabPage = 'explore' | 'play' | 'rounds' | 'case';
+type LabPage = 'explore' | 'play' | 'rounds' | 'case' | 'clues';
 type LabRoute = { page: LabPage; id?: string };
-type Route = { page: 'choose'; game: GameId } | LabRoute | { page: 'lobby' } | { page: 'table'; mode: TableMode };
+type Route =
+  | { page: 'hall'; id?: string }
+  | { page: 'choose'; game: GameId }
+  | LabRoute
+  | { page: 'lobby' }
+  | { page: 'table'; mode: TableMode };
 
 const LANG_KEY = 'ai-casino:lang';
 const hosted = Boolean(import.meta.env.VITE_CONVEX_URL);
@@ -40,6 +48,7 @@ function readRoute(): Route {
   } catch {
     // A malformed link falls through without an id.
   }
+  if (page === 'hall') return { page, id };
   if (page === 'table') {
     const room = parseGame(id ?? '');
     if (room) return room;
@@ -49,7 +58,7 @@ function readRoute(): Route {
     if (table) return { page, mode: table.mode };
   }
   if (page === 'case') return id ? { page, id } : { page: 'explore' };
-  if (page === 'play') return { page, id };
+  if (page === 'play' || page === 'clues') return { page, id };
   if (page === 'explore' || page === 'rounds') return { page };
   return { page: 'lobby' };
 }
@@ -63,6 +72,9 @@ function readLang(): Lang {
 }
 
 function routeTitle(route: Route, lang: Lang): string {
+  if (route.page === 'hall') return lang === 'zh' ? '名人堂 | AI Casino' : 'Hall of Fame | AI Casino';
+  if (route.page === 'clues')
+    return lang === 'zh' ? '谁是卧底 · 投票复盘 | AI Casino' : 'Undercover · Vote Lab | AI Casino';
   if (route.page === 'lobby') return 'AI Casino';
   if (route.page === 'table' && isArcade(route.mode)) return arcadeTitle(route.mode)[lang] + ' | AI Casino';
   const game = route.page === 'choose' ? route.game : route.page === 'table' ? gameFor(route.mode) : undefined;
@@ -76,29 +88,19 @@ function routeTitle(route: Route, lang: Lang): string {
   return label ? `${label[lang]} | AI Casino` : 'AI Casino';
 }
 
-function Spade() {
-  return (
-    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M16 1C12 8 3 12 3 19.500a6.300 6.300 0 0 0 11 4.200C14 27 12.500 29 10 31h12c-2.500-2-4-4-4-7.300a6.300 6.300 0 0 0 11-4.200C29 12 20 8 16 1Z"
-      />
-    </svg>
-  );
-}
-
 function Hero({ lang }: { lang: Lang }) {
   const zh = lang === 'zh';
   return (
-    <section className="hero">
-      <div className="hero-copy">
-        <h1>{zh ? '失误探索馆' : 'Failure Explorer'}</h1>
-        <p>{zh ? '看看哪些细微改动会难倒模型。' : 'See which small changes trip up a model.'}</p>
-        <a className="hero-cta" href="#play">
-          {zh ? '开始挑战' : 'Play a challenge'} <ArrowUpRight size={20} aria-hidden="true" />
+    <section className="lab-hero">
+      <div>
+        <h1>{zh ? '赌场实验室' : 'Casino Lab'}</h1>
+        <p>{zh ? '研究实战战绩，再选下一局的对手。' : 'Scout your opponents before the next hand.'}</p>
+        <a className="btn primary" href="#hall">
+          {sparkle}
+          {zh ? '查看名人堂' : 'Hall of Fame'}
+          {sparkle}
         </a>
       </div>
-      <img src="/dealer.png" alt="" />
     </section>
   );
 }
@@ -108,7 +110,7 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
   const lab = useLab();
   const main = useRef<HTMLElement>(null);
   const zh = lang === 'zh';
-  const active = route.page === 'case' ? 'explore' : route.page;
+  const active = route.page === 'clues' ? 'play' : route.page === 'case' ? 'explore' : route.page;
 
   useEffect(() => {
     const onHash = () => main.current?.focus({ preventScroll: true });
@@ -118,8 +120,8 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
 
   const service = !hosted
     ? zh
-      ? '本地模式：记录保存在此浏览器'
-      : 'Local mode: records stay in this browser'
+      ? '记录保存在此浏览器'
+      : 'Records saved in this browser'
     : lab.online
       ? zh
         ? '已连接 Convex'
@@ -130,61 +132,94 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
   const props = { lang, lab, id: route.id };
 
   return (
-    <>
-      <header className="top">
-        <div className="top-in">
-          <a className="brand" href="#lobby">
-            <Spade />
-            AI Casino
-          </a>
-          <nav aria-label={zh ? '主导航' : 'Main'} style={{ gap: 'clamp(14px, 3vw, 38px)' }}>
-            <a href="#lobby">{zh ? '大厅' : 'Lobby'}</a>
-            {nav.map(({ page, label }) => (
-              <a key={page} href={`#${page}`} aria-current={active === page ? 'page' : undefined}>
-                {label[lang]}
-              </a>
-            ))}
-          </nav>
-          <button className="lang" type="button" onClick={toggle} aria-label={zh ? 'Switch to English' : '切换到中文'}>
-            <Globe size={20} aria-hidden="true" /> {zh ? '中文' : 'EN'}
-          </button>
-          <div className="balance">
-            <span style={{ display: 'grid', lineHeight: 1.15 }}>
-              <small style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{zh ? '实验室积分' : 'Lab points'}</small>
-              {(1000 + lab.balance).toLocaleString('en-US')}
-            </span>
-          </div>
-        </div>
+    <div className="lab">
+      <header className="lab-hud">
+        <a className="lab-brand" href="#lobby">
+          <Frame tone="plum" />
+          {botIcon}
+          AI Casino
+        </a>
+        <nav aria-label={zh ? '主导航' : 'Main'}>
+          <a href="#lobby">{zh ? '大厅' : 'Lobby'}</a>
+          {nav.map(({ page, label }) => (
+            <a key={page} href={`#${page}`} aria-current={active === page ? 'page' : undefined}>
+              {label[lang]}
+            </a>
+          ))}
+          <a href="#hall">{zh ? '名人堂' : 'Hall of Fame'}</a>
+        </nav>
+        <button
+          className="lab-lang"
+          type="button"
+          onClick={toggle}
+          aria-label={zh ? 'Switch to English' : '切换到中文'}
+        >
+          <Frame tone="plum" />
+          <span lang={zh ? 'en' : 'zh-CN'}>{zh ? 'EN' : '中文'}</span>
+        </button>
+        <a className="lab-points" href="#rounds">
+          <Frame tone="night" />
+          {flaskIcon}
+          <span>
+            <small>{zh ? '实验室积分' : 'Lab points'}</small>
+            {(1000 + lab.balance).toLocaleString('en-US')}
+          </span>
+        </a>
       </header>
-      <main className="wrap" ref={main} tabIndex={-1}>
+      <main className="lab-main" ref={main} tabIndex={-1}>
         {lab.error && (
           <p className="notice" role="alert">
-            {lab.error}
+            {explain(lab.error)[lang]}
           </p>
         )}
         {route.page === 'explore' && <Hero lang={lang} />}
-        {!lab.ready && !lab.error ? (
+        {!lab.ready && !lab.error && route.page !== 'clues' ? (
           <p className="loading" role="status">
             {zh ? '正在载入记录…' : 'Loading records…'}
           </p>
         ) : (
           <>
             {route.page === 'explore' && <Explore {...props} />}
-            {route.page === 'case' && <CaseView key={route.id} {...props} />}
+            {route.page === 'case' && (
+              <Suspense
+                fallback={
+                  <p className="loading" role="status">
+                    {zh ? '正在载入记录…' : 'Loading record…'}
+                  </p>
+                }
+              >
+                <CaseView key={route.id} {...props} />
+              </Suspense>
+            )}
             {route.page === 'play' && <Play key={route.id ?? ''} {...props} />}
+            {route.page === 'clues' && (
+              <Suspense
+                fallback={
+                  <p className="loading" role="status">
+                    {zh ? '正在打开投票实验…' : 'Loading vote review…'}
+                  </p>
+                }
+              >
+                <ClueLab key={route.id ?? ''} {...props} />
+              </Suspense>
+            )}
             {route.page === 'rounds' && <Rounds {...props} />}
           </>
         )}
       </main>
-      <footer className="foot">
+      <footer className="lab-foot">
         <span className={!hosted || lab.online ? 'is-up' : undefined}>{service}</span>
         <span>
-          {zh
-            ? '演示数据为合成数据，并非真实模型结果。实验室积分没有现金价值。'
-            : 'Demo data is synthetic, not real model results. Lab points have no cash value.'}
+          {route.page === 'clues'
+            ? zh
+              ? '本局复盘只保存在当前标签页。'
+              : 'Your game review stays in this tab.'
+            : zh
+              ? '标为演示的数据由程序合成。积分没有现金价值。'
+              : 'Demo samples are synthetic. Points have no cash value.'}
         </span>
       </footer>
-    </>
+    </div>
   );
 }
 
@@ -194,9 +229,10 @@ function App() {
   const toggle = () => setLang((current) => (current === 'zh' ? 'en' : 'zh'));
 
   useEffect(() => {
-    const onHash = () => {
-      setRoute(readRoute());
-      window.scrollTo(0, 0);
+    const onHash = (event: HashChangeEvent) => {
+      const next = readRoute();
+      setRoute(next);
+      if (next.page !== 'hall' || new URL(event.oldURL).hash.split('/')[0] !== '#hall') window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -215,6 +251,12 @@ function App() {
   }, [lang, route]);
 
   if (route.page === 'choose') return <Lobby key={route.game} choice={route.game} lang={lang} toggle={toggle} />;
+  if (route.page === 'hall')
+    return (
+      <Suspense fallback={<main aria-busy="true" />}>
+        <HallOfFame lang={lang} id={route.id} toggle={toggle} />
+      </Suspense>
+    );
   if (route.page === 'lobby') return <Lobby lang={lang} toggle={toggle} />;
   if (route.page === 'table') {
     if (isArcade(route.mode))
@@ -244,13 +286,78 @@ function App() {
         </Suspense>
       );
     if (route.mode === 'blackjack') return <BlackjackTable lang={lang} toggle={toggle} />;
-    return <Table key={route.mode} lang={lang} toggle={toggle} mode={route.mode} />;
+    return (
+      <Suspense fallback={<main className="pt" aria-busy="true" />}>
+        <Table key={route.mode} lang={lang} toggle={toggle} mode={route.mode} />
+      </Suspense>
+    );
   }
   return <Lab lang={lang} toggle={toggle} route={route} />;
 }
 
-createRoot(document.getElementById('root')!).render(
+// Only expose validated route names. In particular, the hash can include a Lab import or model ID.
+startMonitoring(() => {
+  const route = readRoute();
+  if (route.page === 'table') return route.mode;
+  if (route.page === 'choose') return 'choose.' + route.game;
+  return route.page;
+});
+
+class CasinoBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    reportProblem('render', error);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const zh = readLang() === 'zh';
+    return (
+      <main className="lab">
+        <section className="lab-main" role="alert">
+          <h1>{zh ? '游戏暂时中断' : 'Game interrupted'}</h1>
+          <p>{zh ? '可以重新加载当前页面，或回到大厅。' : 'Reload this page or return to the casino lobby.'}</p>
+          <button className="btn primary" onClick={() => window.location.reload()}>
+            {zh ? '重新加载' : 'Reload'}
+          </button>{' '}
+          <button
+            className="btn"
+            onClick={() => {
+              window.location.hash = 'lobby';
+              this.setState({ failed: false });
+            }}
+          >
+            {zh ? '返回大厅' : 'Back to lobby'}
+          </button>
+        </section>
+      </main>
+    );
+  }
+}
+
+// Only tabs with past races need the question bank before visiting the Derby.
+try {
+  if (Object.keys(sessionStorage).some((key) => key.startsWith('casino:hedra-derby:'))) {
+    void import('./hedraDerby')
+      .then(({ restoreDerbyRecords }) => restoreDerbyRecords())
+      .catch(() => {
+        /* A later reload can retry. */
+      });
+  }
+} catch {
+  /* Tab storage may be disabled. */
+}
+createRoot(document.getElementById('root')!, {
+  onRecoverableError: (error) => reportProblem('react-recovery', error),
+}).render(
   <StrictMode>
-    <App />
+    <CasinoBoundary>
+      <App />
+    </CasinoBoundary>
   </StrictMode>,
 );

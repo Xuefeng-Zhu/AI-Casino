@@ -35,7 +35,7 @@ function shuffled(random: () => number) {
   return deck;
 }
 
-// The recorded seat and the dealer keep their exact draws. The other seat
+// The first seat and the dealer keep their exact draws. The other seat
 // draws without replacement from the unused cards of the same deck.
 export function otherSeat(deal:Deal, random:()=>number = Math.random):Deal {
   const taken=new Set([...deal.lane,...deal.dealer])

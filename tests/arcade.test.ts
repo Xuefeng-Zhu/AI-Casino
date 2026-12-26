@@ -1,40 +1,8 @@
 import { it, expect, describe } from 'vitest';
-import { chase, chaseResult, score, heat, top, points } from '../src/arcadeRules';
+import { chase, chaseResult } from '../src/arcadeRules';
 import { ask, valid, nextRound, speak, startSpy, word, vote, pairs } from '../src/undercover';
 import { parseGame, gameFor } from '../src/games';
 import { createPurse } from '../src/parlor';
-import { obstacles } from '../operator/obstacles';
-import deck from '../src/derby.json';
-describe('Derby', () => {
-  it('keeps the exact questions and three measured answers', () => {
-    expect(deck.map(({ runs, ...q }) => q)).toEqual(obstacles().slice(0, 16));
-    for (const [i, q] of deck.entries()) {
-      expect(q.runs).toHaveLength(3);
-      for (const a of q.runs) {
-        expect(a.ms).toBeGreaterThan(0);
-        expect(a.answer).toBe(q.answer);
-      }
-      expect(points(i, false).indexOf(3)).toBe(q.runs.findIndex((a) => a.ms === Math.min(...q.runs.map((b) => b.ms))));
-    }
-    expect(
-      heat()
-        .map((i) => deck[i].type)
-        .sort(),
-    ).toEqual([0, 1, 2, 3]);
-  });
-  it('doubles one entire leg and every lane can win the handicap', () => {
-    const solo = new Set<number>();
-    for (let seed = 0; seed < 256; seed++)
-      for (let k = 0; k < 4; k++) {
-        const ids = [0, 1, 2, 3].map((i) => 4 * ((seed >> (2 * i)) % 4) + i);
-        const totals = score(ids, true, k);
-        expect(totals).toEqual(score(ids, true, -1).map((v, s) => v + points(ids[k], true)[s]));
-        const w = top(totals);
-        if (w.length === 1) solo.add(w[0]);
-      }
-    expect([...solo].sort()).toEqual([0, 1, 2]);
-  });
-});
 describe('vault races', () => {
   it('honours the two modes', () => {
     expect(parseGame('heist/champ')).toEqual({ page: 'table', mode: 'heistRace' });

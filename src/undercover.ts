@@ -46,8 +46,10 @@ export const pairs = [
     '骰子/Dice|摇,六,方,面,滚,盅,掷,roll,cube,six,shake|通常六面/Six faces|摇起来响/Shake to rattle|正方体/A cube|可以滚动/It rolls|放在盅里/In a cup|掷出去/Toss it|对面相加是七/Opposites make seven|一点常是红色/One red dot|双数叫对子/Roll doubles|桌边会弹开/Bounces off the rail',
   ),
 ];
-export type Spy = {
-  pair: number;
+export type WordPair = [Text, Text];
+// Practice keeps the local deck index. The server holds the generated words for a live round.
+export type Spy<P = number> = {
+  pair: P;
   side: number;
   spy: number;
   alive: number[];
@@ -59,7 +61,7 @@ export type Spy = {
   asked: number;
   order: number[];
 };
-export function startSpy(pair: number, spy: number, side: number, count = 6): Spy {
+export function startSpy<P>(pair: P, spy: number, side: number, count = 6, random = Math.random): Spy<P> {
   const seats = Array.from({ length: count }, (_, i) => i);
   return {
     pair,
@@ -72,23 +74,33 @@ export function startSpy(pair: number, spy: number, side: number, count = 6): Sp
     out: -1,
     phase: 'speak',
     asked: -1,
-    order: shuffled(seats),
+    order: shuffled(seats, random),
   };
 }
 export function word(r: Spy, i: number) {
   return pairs[r.pair].words[i === r.spy ? 1 - r.side : r.side];
 }
-export function valid(r: Spy, input: string) {
-  const clean = (s: string) =>
-    s
-      .normalize('NFKC')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, '');
+function names(r: Spy<number | WordPair>) {
+  return typeof r.pair === 'number' ? pairs[r.pair].words.map((w) => w.name) : r.pair;
+}
+export function secret(r: Spy<number | WordPair>, i: number) {
+  return names(r)[i === r.spy ? 1 - r.side : r.side];
+}
+const clean = (s: string) =>
+  s
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+export function containsSecret(r: Spy<number | WordPair>, input: string) {
+  const key = clean(input);
+  return names(r).some((w) => [w.zh, w.en].some((v) => key.includes(clean(v))));
+}
+export function valid(r: Spy<number | WordPair>, input: string) {
   const key = clean(input);
   return (
     key.length >= 2 &&
     input.trim().length <= 64 &&
-    !pairs[r.pair].words.some((w) => [w.name.zh, w.name.en].some((v) => key.includes(clean(v)))) &&
+    !containsSecret(r, input) &&
     !r.clues.flat().some((c) => [c.en, c.zh].some((v) => key === clean(v)))
   );
 }
@@ -101,12 +113,12 @@ function addClue(r: Spy, i: number) {
 export function speak(r: Spy, input: string) {
   if (r.phase !== 'speak' || !valid(r, input)) throw Error('Invalid clue');
   const next: Spy = { ...r, phase: 'vote', clues: r.clues.map((row) => row.slice()) };
-  next.clues[0].push({ en: input, zh: input });
   const vague = shuffled(pairs[r.pair].common);
   for (const [idx, i] of shuffled(r.alive.filter(Boolean)).entries()) {
     if (idx < 3 - r.round) next.clues[i].push(vague[idx + (r.round === 2 ? 2 : 0)]);
     else addClue(next, i);
   }
+  next.clues[0].push({ en: input, zh: input });
   return next;
 }
 export function ask(r: Spy, i: number) {
@@ -134,14 +146,15 @@ export function vote(r: Spy, pick: number, rand = Math.random): Spy {
     }
     const own = word(r, i),
       other = pairs[r.pair].words.find((w) => w !== own)!;
-    const candidates = r.alive
-      .filter((j) => j !== i)
-      .map((j) => ({ j, s: suspicion(own, r.clues[j], other.keys) + rand() * 2.7 }));
+    const candidates = shuffled(
+      r.alive.filter((j) => j !== i),
+      rand,
+    ).map((j) => ({ j, s: suspicion(own, r.clues[j], other.keys) + rand() * 2.7 }));
     votes[i] = candidates.sort((a, b) => b.s - a.s)[0].j;
   }
   return countVotes(r, votes);
 }
-export function countVotes(r: Spy, votes: number[]): Spy {
+export function countVotes<P>(r: Spy<P>, votes: number[]): Spy<P> {
   if (
     r.phase !== 'vote' ||
     votes.length !== r.clues.length ||
@@ -168,7 +181,7 @@ export function countVotes(r: Spy, votes: number[]): Spy {
           : 'count';
   return { ...r, phase, votes, out, alive };
 }
-export function nextRound(r: Spy): Spy {
+export function nextRound<P>(r: Spy<P>): Spy<P> {
   if (r.phase !== 'count') throw Error('No next round');
   return { ...r, phase: 'speak', round: r.round + 1, asked: -1, votes: [], out: -1 };
 }

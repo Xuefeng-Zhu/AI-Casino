@@ -74,12 +74,12 @@ const PROFILES = [
 ];
 
 /** Picks one of state.moves using only what the seat to act can see. */
-export function flowerBot(state: FlowerView, random: () => number = Math.random): string {
+export function flowerBot(state: FlowerView, random: () => number = Math.random, profile = state.actor): string {
   const { cards, price, pot, turns, active, seen, actor, moves } = state;
   if (moves.length === 0) throw new RangeError('There is no legal move.');
   const pick = (...wanted: string[]) => wanted.find((move) => moves.includes(move)) ?? moves[0];
 
-  const { look, margin, value: raiseAt, bluff, duel } = PROFILES[actor % PROFILES.length];
+  const { look, margin, value: raiseAt, bluff, duel } = PROFILES[profile % PROFILES.length];
   const orbit = state.round === undefined ? turns / Math.max(1, active.length) : state.round - 1;
   const rivals = active.filter((seat) => seat !== actor);
   const duels = moves.filter((move) => move.startsWith('duel:'));

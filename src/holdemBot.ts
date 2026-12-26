@@ -45,10 +45,10 @@ function estimate(hole: Card[], board: Card[], rivals: number, random: () => num
 }
 
 /** Picks a move for the seat to act. Never reads the deck or another seat's hole cards. */
-export function chooseBot(game: Game, random: () => number = Math.random): BotChoice {
+export function chooseBot(game: Game, random: () => number = Math.random, profile = game.actor): BotChoice {
   const seat = game.seats[game.actor];
   if (!seat) throw new RangeError('Nobody is left to act.');
-  const style = STYLES[game.actor];
+  const style = STYLES[profile];
   const { margin, value, bluff, size } = PROFILES[style];
   const { moves, call, minRaise, maxRaise } = legal(game);
   const rivals = game.seats.filter((other, i) => i !== game.actor && !other.folded);
@@ -64,8 +64,7 @@ export function chooseBot(game: Game, random: () => number = Math.random): BotCh
   const need = Math.min(0.76, price + margin + (0.22 * call) / (call + 100));
 
   const strong = strength > Math.max(value, need + 0.08) && random() < 0.8;
-  const bluffing =
-    !strong && call * 5 <= seat.stack && random() < (bluff / rivals.length) * (call > 0 ? 0.5 : 1);
+  const bluffing = !strong && call * 5 <= seat.stack && random() < (bluff / rivals.length) * (call > 0 ? 0.5 : 1);
 
   if (maxRaise > 0 && (strong || bluffing)) {
     const raise = (game.pot + call) * size * (0.7 + 0.6 * random());

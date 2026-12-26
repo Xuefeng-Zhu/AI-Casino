@@ -141,6 +141,7 @@ export function Play({ lang, lab, id }: Props) {
         <h1 ref={heading} tabIndex={-1}>{t('Every case is played', '所有题目都已完成')}</h1>
         <p>{t('Review your results, or keep practicing without points.', '查看你的结果，或继续练习（不计分）。')}</p>
         <div className="play-actions">
+          <a className="btn" href="#table/undercover">{t('Undercover', '谁是卧底')}</a>
           <a className="btn primary" href="#rounds">{t('Review my rounds', '查看我的回合')}</a>
           <button className="btn" type="button" onClick={() => startPractice(drawPractice())}>{t('Practice, no points', '练习，不计分')}</button>
         </div>
@@ -164,6 +165,7 @@ export function Play({ lang, lab, id }: Props) {
         <div>
           <h1 ref={heading} tabIndex={-1}>{t('Will the model slip?', '模型会失误吗？')}</h1>
           <p>{challenge.title[lang]} · {setup(sample, lang)}</p>
+          <a href="#table/undercover" className="play-alt">{t('Try the Undercover', '换到谁是卧底')} ▸</a>
         </div>
         <span className="play-source">{origin(sample, lang)}</span>
       </header>
@@ -192,8 +194,9 @@ export function Play({ lang, lab, id }: Props) {
                 ? t('No call: this run had errors', '无法判定：本次运行有错误')
                 : round.pick === round.outcome ? t('You called it', '猜对了') : t('Not this time', '这次没猜中')}
             </h2>
-            <p>
-              {t('Your pick: ', '你的预测：')}{verdict(round.pick, lang)}. {t('Outcome: ', '实际结果：')}<Badge outcome={round.outcome} lang={lang} />
+            <p className="play-recap">
+              <span>{t('Your pick', '你的预测')} <b>{verdict(round.pick, lang)}</b></span>{' '}
+              <span>{t('Outcome', '实际结果')} <Badge outcome={round.outcome} lang={lang} /></span>
             </p>
             {!practice && scoredHere !== sample.id && <p>{t('Already scored. Each case counts once.', '已计分。每道题只计一次。')}</p>}
           </div>
@@ -211,7 +214,7 @@ export function Play({ lang, lab, id }: Props) {
           <h2>{t('After the change, correct answers will…', '改动之后，答对次数会……')}</h2>
           <div className="play-picks">
             {PICKS.map((pick) => (
-              <button key={pick} type="button" disabled={lab.busy} onClick={() => void choose(pick)}>
+              <button key={pick} data-pick={pick} type="button" disabled={lab.busy} onClick={() => void choose(pick)}>
                 <b>{verdict(pick, lang)}</b>
                 <span>{pick === 'Regression' ? t('Go down', '减少') : pick === 'Stable' ? t('Stay the same', '不变') : t('Go up', '增加')}</span>
               </button>
@@ -241,7 +244,10 @@ export function Rounds({ lang, lab }: Props) {
         <Spot kind="cards" />
         <h1>{t('No rounds yet', '还没有回合')}</h1>
         <p>{t('Predict how one small change affects a model. Your scored picks appear here.', '预测一个小改动对模型的影响。计分的预测会显示在这里。')}</p>
-        <a className="btn primary" href="#play">{t('Play a challenge', '开始挑战')} <ArrowRight size={18} aria-hidden="true" /></a>
+        <div className="play-actions">
+          <a className="btn primary" href="#table/undercover">{t('Undercover', '谁是卧底')} <ArrowRight size={18} aria-hidden="true" /></a>
+          <a className="btn" href="#play">{t('Prompt challenges', '提示词挑战')}</a>
+        </div>
       </section>
     );
   }

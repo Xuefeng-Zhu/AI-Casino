@@ -78,9 +78,10 @@ export const play = mutation({
       const { outcome, delta, at } = prior;
       return { sampleId, pick: prior.pick, outcome, delta, at };
     }
+    const at = Date.now();
     const sample = await findSample(ctx, player, sampleId);
     if (!sample) throw new ConvexError('Unknown sample.');
-    const round = score(sample, pick, Date.now());
+    const round = score(sample, pick, at);
     await ctx.db.insert('rounds', { player, ...round });
     return round;
   },

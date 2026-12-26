@@ -1,0 +1,135 @@
+.ac.ha {
+  background:
+    linear-gradient(#150e29b8, #130c23f5),
+    url('/arena.png') center/cover fixed;
+}
+.ha .ac-wrap {
+  max-width: 880px;
+  margin: 18px auto 40px;
+}
+.ha-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  justify-content: center;
+  color: var(--teal);
+  flex-wrap: wrap;
+}
+.ac .ha-ribbon button {
+  min-height: 33px;
+  font-size: 0.85em;
+}
+.ha-heading {
+  padding: 12px 10px 20px;
+}
+.ha-heading p {
+  margin-top: 5px;
+  color: #ecdaff;
+}
+.ha-field {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.ha-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.ha .ha-fighter {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 182px;
+  background: linear-gradient(#392443, #1c1530);
+  opacity: 1;
+  gap: 10px;
+  padding: 13px 9px;
+}
+.ha .ha-fighter:disabled {
+  cursor: default;
+}
+.ha .ha-fighter .ac-face {
+  height: 50px;
+  width: 54px;
+}
+.ha-tiles {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+.ha-tiles span {
+  display: grid;
+  place-items: center;
+  width: clamp(20px, 5vw, 36px);
+  aspect-ratio: 0.85;
+  background: #190f2d;
+  border: 2px solid #956489;
+  color: #ffe6ab;
+}
+.ha-tiles [data-hit='true'] {
+  border-color: #54e1cd;
+  color: #5ff2cf;
+  background: #074639;
+}
+.ha-tiles [data-hit='false'] {
+  border-color: #ff7180;
+  color: #ffecee;
+  background: #8a1836;
+}
+.ha summary {
+  padding: 8px 5px;
+  color: var(--gold);
+  cursor: pointer;
+}
+.ha details p {
+  padding: 5px 12px;
+  text-align: left;
+}
+.ha-question {
+  background: #1c142b;
+  border-block: 1px solid #825773;
+  padding: 0 5px 5px;
+}
+.ha .ac-panel {
+  justify-items: stretch;
+}
+.ha .hq-status {
+  color: var(--gold);
+}
+@media (max-width: 540px) {
+  .ha .ac-wrap {
+    width: 94%;
+    margin-top: 10px;
+  }
+  .ha .ac-panel {
+    padding: 10px;
+  }
+  .ha-sides {
+    gap: 6px;
+  }
+  .ha .ha-fighter {
+    padding: 10px 2px;
+    overflow-wrap: anywhere;
+    font-size: 0.86em;
+    min-height: 163px;
+  }
+  .ha .ha-fighter .ac-face {
+    width: 34px;
+    height: 32px;
+  }
+  .ha summary,
+  .ha p {
+    font-size: 13px;
+  }
+  .ha-tiles {
+    gap: 2px;
+  }
+  .ha .ha-heading h2 {
+    font-size: 1.16em;
+  }
+  .ha .ac-bet .ac-go {
+    width: 100%;
+  }
+}

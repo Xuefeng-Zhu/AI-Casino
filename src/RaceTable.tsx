@@ -1,53 +1,90 @@
+import type { HedraModel } from './hedraRoster';
+import { ModelPicker, useEntrants } from './ModelPicker';
+import { hedraEnabled } from './hedraGames';
+import { hedraRace, runHedraRace, useBjRequest, raceRoster, recordRace, type HedraRace } from './blackjackLive';
+import { HallLink } from './HallLink';
 import { usePlayback } from './Playback';
-import evs from './raceOdds.json';
 import { SeatHint } from './SeatHint';
 import { Modes } from './Modes';
-import pilot from './neonHands.json';
-import { RaceNotes } from './RaceNotes';
+import { RaceNotes, openingOdds } from './RaceNotes';
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './lab';
 import { Fan } from './BlackjackTable';
-import { resolve, value, visible, type Card, type Move } from './blackjack';
-import { finishRace, type Race } from './raceRules';
-import raw from './races.json';
+import { value, visible, type Card, type Move } from './blackjack';
+import { finishRace } from './raceRules';
 import { raceName, usePurse, type Ticket } from './parlor';
+import type { Assignment } from './identityRules';
+import { useIdentity, IdentityBar, IdentityReveal } from './identity';
+import { beatsInOrder } from './raceSeats';
 import { beep, celebrate } from './tableFx';
 import './race.css';
 
-const races = raw as Race[];
-const played = races.map(finishRace);
 const storage = 'ai-casino:champ-v1';
-type Run = { order: number[]; at: number; key: string; receipt?: Ticket };
-function shuffled(last = -1): Run {
-  const order = races.map((_, i) => i);
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  if (order[0] === last) [order[0], order[1]] = [order[1], order[0]];
-  return { order, at: 0, key: crypto.randomUUID() };
-}
-function resume(): Run {
+type Run = { key: string; hedra: HedraRace; receipt?: Ticket; assignment?: Assignment };
+const freshLive = (models: HedraModel[]): Run => ({
+  key: crypto.randomUUID(),
+  hedra: hedraRace(models),
+});
+function resume(): Run | null {
   try {
     const r = JSON.parse(sessionStorage.getItem(storage) ?? 'null');
     if (
-      r &&
+      r?.hedra &&
+      typeof r.hedra.id === 'string' &&
+      r.hedra.id.startsWith('hedra-') &&
       typeof r.key === 'string' &&
-      Array.isArray(r.order) &&
-      r.order.length === races.length &&
-      new Set(r.order).size === races.length &&
-      r.order.every((i: number) => Number.isInteger(i) && races[i]) &&
-      Number.isInteger(r.at) &&
-      r.order[r.at] !== undefined
-    )
+      r.receipt?.id === 'race-' + r.key + '-0' &&
+      r.receipt?.hand.race?.fixture === r.hedra.id
+    ) {
+      raceRoster(r.hedra);
+      finishRace(r.hedra);
       return r;
+    }
   } catch {}
-  return shuffled();
+  return null;
 }
 const sign = (n: number) => (n > 0 ? '+' + n : String(n));
-export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) {
-  const { chips, history, settleRace, refill } = usePurse();
-  const [run, setRun] = useState(resume);
+type Props = { lang: Lang; toggle: () => void };
+export function RaceTable({ lang, toggle }: Props) {
+  const [saved] = useState(resume);
+  if (!hedraEnabled && !saved) {
+    const zh = lang === 'zh';
+    return (
+      <main className="pt bj race" lang={lang}>
+        <div className="pt-scene" aria-hidden="true" />
+        <a href="#lobby" className="pt-lobby">
+          ‹ {zh ? '大厅' : 'Lobby'}
+        </a>
+        <button className="pt-lang" onClick={toggle}>
+          {zh ? 'English' : '中文'}
+        </button>
+        <Modes game="blackjack" lang={lang} watch={true} />
+        <section className="bj-dealer">
+          <Fan cards={[null, null]} id="offline" seat={2} label={zh ? '庄家' : 'Dealer'} lang={lang} />
+        </section>
+        <p className="bj-banner bj-error" role="status">
+          <strong>{zh ? 'Hedra 未启用' : 'Hedra is offline'}</strong>
+          <small>
+            {zh
+              ? '押冠军需要三位在线模型。可先和本地策略 AI 练习。'
+              : 'Pick the Champ needs three live models. Practice against the local EV Bot instead.'}
+          </small>
+        </p>
+        <div className="bj-rail">
+          <a className="pt-primary" href="#table/blackjack/play">
+            {zh ? '本地练习' : 'Play locally'}
+          </a>
+        </div>
+      </main>
+    );
+  }
+  return <RaceBoard lang={lang} toggle={toggle} saved={saved} />;
+}
+
+function RaceBoard({ lang, toggle, saved }: Props & { saved: Run | null }) {
+  const { chips, settleRace, refill } = usePurse();
+  const [entrants, setEntrants] = useEntrants('race', 3);
+  const [run, setRun] = useState(() => saved ?? freshLive(entrants));
   const [pick, setPick] = useState<number | null>(null);
   const [stake, wager] = useState(20);
   const [step, setStep] = useState<number | null>(null);
@@ -55,14 +92,17 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
   const help = useRef<HTMLDialogElement>(null);
   const t = (a: string, b: string) => (lang === 'zh' ? b : a);
   const words = { hit: t('Hit', '要牌'), stand: t('Stand', '停牌'), double: t('Double', '加倍') };
-  const index = run.order[run.at],
-    race = races[index],
-    out = played[index];
-  const id = 'race-' + run.key + '-' + run.at;
-  const ticket = run.receipt ?? history.find((r) => r.id === id);
+  const request = useBjRequest(lang === 'zh');
+  const pending = useRef<HedraRace | null>(null);
+  const race = run.hedra;
+  const roster = race.seats.map((seat) => seat.name);
+  const id = 'race-' + run.key + '-0';
+  const ticket = run.receipt;
+  const out = ticket ? finishRace(race) : { dealer: [], results: [], winners: [] };
   const chosen = ticket?.hand.race?.seat ?? pick;
   const amount = ticket?.stake ?? (chips >= stake ? stake : chips >= 20 ? 20 : 10);
-  const beats = race.seats.flatMap((s, i) => s.moves.map((m, k) => ({ i, m, k }))).sort((a, b) => a.k - b.k);
+  const mask = useIdentity(id, roster, lang, { pick: chosen, assignment: run.assignment });
+  const beats = beatsInOrder(race, mask.order);
   const end = beats.length + out.dealer.length;
   const pos = ticket ? (step ?? end) : 0;
   const playback = usePlayback(lang, pos, end, setStep);
@@ -71,30 +111,37 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
   const balance = running ? chips - ticket.delta : chips;
   const shown: (Card | null)[] =
     pos > beats.length ? out.dealer.slice(0, pos - beats.length + 1) : [race.dealer[0], null];
-  const champions = out.winners.map((i) => race.seats[i].name).join(' + ');
+  const name = (i: number) => (over ? race.seats[i].name : mask.name(i));
+  const champions = mask.order
+    .filter((i) => out.winners.includes(i))
+    .map(name)
+    .join(' + ');
   const score = (cards: Card[]) => {
     const v = value(cards);
     return v.total > 21 ? t('Bust', '爆牌') : (v.soft && v.total < 21 ? t('Soft ', '软 ') : '') + v.total;
   };
   const announce = () => {
+    if (request.busy) return t('Hedra is playing…', 'Hedra 正在决策…');
+    if (request.error) return t('No chips lost', '未扣筹码');
     if (!ticket)
       return chosen === null
         ? t('Pick a model · 2 to 1', '选一家押冠军 · 1 赔 2')
-        : t('Back ', '押 ') + race.seats[chosen].name + ' · ' + t('Win ', '独赢赚 ') + sign(amount * 2);
+        : t('Back ', '押 ') + name(chosen) + ' · ' + t('Win ', '独赢赚 ') + sign(amount * 2);
     if (over)
       return (
         (champions || t('All bust', '全部爆牌')) +
         ' · ' +
-        (ticket.delta === 0 ? t('Refund', '退回筹码') : t('You ', '你 ') + sign(ticket.delta))
+        (ticket.hand.winner === null ? t('Refund', '退回筹码') : t('You ', '你 ') + sign(ticket.delta))
       );
-    if (!pos) return t('Bet locked', '已封盘') + ' · ' + race.seats[chosen!].name;
+    if (!pos) return t('Bet locked', '已封盘') + ' · ' + name(chosen!);
     if (pos > beats.length) return t('Dealer', '庄家') + ' · ' + score(shown as Card[]);
     const b = beats[pos - 1];
-    return race.seats[b.i].name + ' · ' + words[b.m];
+    return name(b.i) + ' · ' + words[b.m];
   };
   useEffect(() => {
     try {
-      sessionStorage.setItem(storage, JSON.stringify(run));
+      if (run.receipt) sessionStorage.setItem(storage, JSON.stringify(run));
+      else sessionStorage.removeItem(storage);
     } catch {}
   }, [run]);
   useEffect(() => {
@@ -112,19 +159,31 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
     }
   }, [over, ticket, step]);
   const lock = () => {
-    if (ticket || pick === null || amount > chips) return;
-    const result = settleRace(id, race, pick, amount);
-    if (result) {
-      setRun({ ...run, receipt: result });
+    if (ticket || pick === null || amount > chips || request.busy) return;
+    function settle(completed: HedraRace, seat: number) {
+      const receipt = settleRace(id, completed, seat, amount);
+      if (!receipt) return;
+      pending.current = null;
+      setRun({ ...run, hedra: completed, receipt, assignment: mask.assignment });
+      recordRace(completed, receipt);
       beep(330, 480);
       playback.start();
     }
+    const hand = pending.current ?? structuredClone(race);
+    pending.current = hand;
+    void request.run(
+      (signal) => runHedraRace(hand, signal),
+      () => settle(hand, pick),
+    );
   };
-  const next = () => {
-    setRun(run.at + 1 === races.length ? shuffled(index) : { ...run, receipt: undefined, at: run.at + 1 });
+  function reset(to: Run) {
+    pending.current = null;
+    request.clear();
+    setRun(to);
     setStep(null);
     setPick(null);
-  };
+  }
+  const next = () => reset(freshLive(entrants));
   return (
     <main className="pt bj race" lang={lang}>
       <div className="pt-scene" aria-hidden="true" />
@@ -142,6 +201,28 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
       <button className="bj-rules" onClick={() => help.current?.showModal()} aria-label={t('Rules', '规则')}>
         ? <span>{t('Rules', '规则')}</span>
       </button>
+      {!ticket && !request.busy && (
+        <div className="bj-identities">
+          <IdentityBar mask={mask} onChange={next} />
+          <div className="bj-setup">
+            <ModelPicker
+              game="blackjack"
+              mode="pick"
+              zh={lang === 'zh'}
+              models={entrants}
+              onChange={(chosen) => {
+                setEntrants(chosen);
+                reset(freshLive(chosen));
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {over && mask.blind && (
+        <div className="bj-identities">
+          <IdentityReveal mask={mask} />
+        </div>
+      )}
       <section className="bj-dealer">
         <Fan cards={shown} id={id} seat={2} label={t('Dealer', '庄家')} lang={lang} />
         <p className="bj-ribbon">
@@ -149,58 +230,56 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
           {shown.includes(null) ? value([race.dealer[0]]).total + ' + ?' : score(shown as Card[])}
         </p>
       </section>
-      <p className="bj-banner" role="status">
+      <p className={request.error ? 'bj-banner bj-error' : 'bj-banner'} role="status">
         <strong>{announce()}</strong>
         <small>
-          Neon {t('replay', '回放')} · {run.at + 1}/{races.length}
+          {request.error ||
+            (ticket ? t('Hedra live', 'Hedra 实时') : t('Hedra · Uses prepaid credit', 'Hedra · 消耗预付额度'))}
         </small>
       </p>
       <div className="rc-seats">
-        {race.seats.map((s, i) => {
+        {mask.order.map((i, position) => {
+          const s = race.seats[i];
           const moves = beats
             .slice(0, pos)
             .filter((b) => b.i === i)
             .map((b) => b.m);
           const cards = visible({ ...race, lane: s.lane }, moves);
           const won = over && out.winners.includes(i);
-          const wins = pilot.hands.filter((h) => resolve(h, h.moves[i] as Move[]).net > 0).length;
           return (
             <button
               className={'rc-seat ' + (chosen === i ? 'backed ' : '') + (won ? 'champ' : '')}
               key={s.name}
               aria-pressed={chosen === i}
-              aria-disabled={!!ticket}
+              aria-disabled={!!ticket || request.busy}
               onClick={() => {
-                if (ticket) return;
+                if (ticket || request.busy) return;
                 beep(510);
                 setPick(i);
               }}
             >
               <SeatHint
                 lang={lang}
-                name={s.name}
+                name={name(i)}
                 action={moves.map((m) => words[m]).join(' › ') || score(cards)}
                 note={
                   over && moves.length
                     ? t('Opening EV · ', '首步预期收益 · ') +
-                      (evs as Record<string, number[][][]>)[race.id][i][0]
+                      openingOdds(race, i)
                         .map((v, j) => words[(['hit', 'stand', 'double'] as Move[])[j]] + ' ' + v.toFixed(2))
                         .join(' / ')
-                    : t('Dealer shows ', '庄家明牌 ') +
-                      race.dealer[0].slice(0, -1) +
-                      t('. Prior wins: ', ' · 独立试赛胜局 ') +
-                      wins +
-                      '/32'
+                    : t(
+                        'Only this seat’s cards and the dealer upcard are sent to Hedra.',
+                        '仅发送本座手牌和庄家明牌给 Hedra。',
+                      )
                 }
               />
-              <Fan cards={cards} id={id} seat={i === 2 ? 1 : i} label={s.name} lang={lang} />
+              <Fan cards={cards} id={id} seat={position === 2 ? 1 : position} label={name(i)} lang={lang} />
               <span className="bj-ribbon">
-                {s.name} <strong>{score(cards)}</strong>
+                {name(i)} <strong>{score(cards)}</strong>
               </span>
               <span className="rc-form">
-                {!ticket
-                  ? t(wins + ' wins / 32', '试赛 ' + wins + ' 胜 / 32')
-                  : moves.map((m) => words[m]).join(' › ') || '···'}
+                {!ticket ? t('Hedra live', 'Hedra 实时') : moves.map((m) => words[m]).join(' › ') || '···'}
               </span>
               {over && (
                 <b className="rc-tag">
@@ -221,7 +300,7 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
               aria-label={t('Stake ', '下注 ') + n}
               className={'pt-chip ' + (n === amount ? 'chosen' : '')}
               data-value={n}
-              disabled={n > chips}
+              disabled={request.busy || n > chips}
               aria-pressed={amount === n}
               onClick={() => {
                 beep(420);
@@ -231,15 +310,25 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
           ))}
         {ticket && (
           <span className="rc-slip">
-            {t('Your pick', '你押了')} · {race.seats[chosen!].name} · {amount}
+            {t('Your pick', '你押了')} · {name(chosen!)} · {amount}
           </span>
+        )}
+        {over && (
+          <HallLink
+            zh={lang === 'zh'}
+            model={out.winners.length === 1 ? raceRoster(race)[out.winners[0]].id : undefined}
+          />
         )}
         {over && (
           <button className="bj-review" onClick={() => notes.current?.showModal()}>
             {t('Decisions', '决策解读')}
           </button>
         )}
-        {over ? (
+        {over && !hedraEnabled ? (
+          <a className="pt-primary" href="#table/blackjack/play">
+            {t('Play locally', '本地练习')}
+          </a>
+        ) : over ? (
           <button className="pt-primary" onClick={next}>
             {t('Next hand', '下一局')}
           </button>
@@ -250,8 +339,12 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
             {t('Refill', '补充筹码')}
           </button>
         ) : (
-          <button className="pt-primary" disabled={chosen === null} onClick={lock}>
-            {t('Lock bet', '确认下注')}
+          <button className="pt-primary" disabled={chosen === null || request.busy} onClick={lock}>
+            {request.busy
+              ? t('Waiting…', '等待中…')
+              : request.error
+                ? t('Retry · Paid', '付费重试')
+                : t('Lock · Paid', '付费开局')}
           </button>
         )}
       </div>
@@ -260,7 +353,7 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
           <button className="bj-close" aria-label={t('Close', '关闭')} onClick={() => notes.current?.close()}>
             ×
           </button>
-          <RaceNotes race={race} lang={lang} />
+          <RaceNotes race={race} lang={lang} order={mask.order} />
         </dialog>
       )}
       <dialog className="pt-dialog" ref={help}>
@@ -270,8 +363,8 @@ export function RaceTable({ lang, toggle }: { lang: Lang; toggle: () => void }) 
         <h2>{raceName[lang]}</h2>
         <p>
           {t(
-            'Back one of three models with virtual chips. These are 18 recorded Neon hands in random order. Each seat saw only its cards and the same dealer upcard. The stats show wins against the dealer in a separate 32-hand pilot.',
-            '选一家，用虚拟筹码押冠军。18 局 Neon 实测随机轮播，各家只看到自己的牌和同一张庄家明牌。牌下战绩来自另外 32 手固定试赛，按赢庄家次数统计。',
+            'Three Hedra models play a fresh single deck. Naturals are redrawn so every seat gets a decision. Each sees only its cards and the dealer upcard. Locking in uses prepaid credit. A failed hand costs no chips but completed calls can still be billed.',
+            '三位 Hedra 模型从同一副牌独立发牌，遇到起手 21 点重发，确保每家都有决策机会。各自只看到自己的牌和庄家明牌。确认开局后使用预付额度。失败不扣筹码，已调用部分仍可能计费。',
           )}
         </p>
         <p>

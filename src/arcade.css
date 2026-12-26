@@ -571,3 +571,232 @@
     flex-direction: column;
   }
 }
+
+.ac-salon .ac-sealed {
+  color: var(--teal);
+  margin-top: -4px;
+}
+.ac-ballots {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  color: #f6ebda;
+  text-align: left;
+  background: #1a102b;
+  border: 1px solid #694563;
+  box-shadow: inset 0 2px #422446;
+}
+.ac-ballot-head,
+.ac-ballot-head > div,
+.ac-ballots li > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.ac-ballot-head {
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+.ac-ballot-head h3 {
+  color: var(--gold);
+  margin: 0;
+  font: inherit;
+}
+.ac-ballot-head button {
+  padding: 3px 9px;
+  min-height: 34px;
+  font-size: 0.9em;
+}
+.ac-ballots ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-ballots li {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid #493052;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.ac-ballots li:last-child {
+  padding-bottom: 0;
+}
+.ac-ballots li > span {
+  font-size: 0.96em;
+}
+.ac-ballots .ac-face {
+  width: 26px;
+  height: 24px;
+}
+.ac-ballots p {
+  color: #f7ebdc;
+  font-size: 14px;
+  font-weight: 500;
+}
+.ac-ballots .ac-voted-for {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 580px) {
+  .ac-ballots {
+    padding: 9px;
+  }
+  .ac-ballots li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-ballots p {
+    padding-left: 33px;
+  }
+  .ac-ballot-head button {
+    min-height: 36px;
+    padding: 3px 7px;
+  }
+}
+
+.ac-live .ac-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ac-debate {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid #578588;
+  background: linear-gradient(135deg, #102d35, #19142b 70%);
+  text-align: left;
+}
+.ac-debate .ac-ballot-head h3 {
+  color: var(--teal);
+}
+.ac-debate ul {
+  margin: 0;
+  padding: 0;
+  max-height: min(33vh, 310px);
+  overflow-y: auto;
+  scrollbar-color: #7ab9b8 #121429;
+  scrollbar-width: thin;
+}
+.ac-debate li {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid #395062;
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+}
+.ac-debate li.ac-challenged {
+  background: #8a31422e;
+}
+.ac-debate li.ac-own {
+  background: #23625e55;
+}
+.ac-debate li > div,
+.ac-debate li > div > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.96em;
+}
+.ac-debate li button,
+.ac-debate li > div > span:first-child {
+  padding: 3px 5px;
+  min-height: 36px;
+}
+.ac-debate li button:not([aria-pressed='true']) {
+  box-shadow: none;
+  background: #102030;
+  border: 1px solid #435a70;
+}
+.ac-debate .ac-face,
+.ac-debate button .ac-face {
+  width: 26px;
+  height: 24px;
+}
+.ac-address {
+  color: #e5d5bb;
+}
+.ac-challenged .ac-address {
+  color: #ff9e8f;
+}
+.ac-debate p {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ac-debate summary {
+  color: var(--teal);
+  cursor: pointer;
+  padding: 5px;
+}
+.ac-dialogue {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  width: 100%;
+}
+.ac-dialogue form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.ac-audience,
+.ac-composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+}
+.ac-composer input {
+  min-width: 0;
+}
+.ac-audience button {
+  min-height: 35px;
+  padding: 4px 12px;
+  font-size: 0.94em;
+}
+.ac-composer button {
+  color: var(--teal);
+}
+.ac-dialogue button:disabled {
+  opacity: 0.58;
+}
+@media (max-width: 630px) {
+  .ac-debate {
+    padding: 8px;
+  }
+  .ac-debate li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .ac-debate p {
+    padding: 2px 3px 3px;
+  }
+  .ac-audience button {
+    padding-inline: 6px;
+  }
+  .ac-dialogue .ac-row small {
+    width: 100%;
+  }
+  .ac-dialogue {
+    gap: 8px;
+  }
+  .ac-debate .ac-ballot-head small {
+    font-size: 11px;
+  }
+}
+
+.ac .ac-lab-entry {
+  color: var(--teal);
+  background: #102c37;
+  border-color: #367774;
+  gap: 10px;
+}
+.ac .ac-lab-entry .lobby-sprite { height: 24px; width: auto; }

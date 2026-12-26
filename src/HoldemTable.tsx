@@ -1,6 +1,10 @@
-import { usePlayback } from './Playback';
+import { HallLink } from './HallLink';
+import { recordLiveMatch } from './liveStats';
+import { ClubUnavailable } from './ClubUnavailable';
+import { IdentityBar, IdentityReveal } from './identity';
+import { pokerResults, usePokerSeats } from './pokerSeats';
 import { SeatHint } from './SeatHint';
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Fan } from './BlackjackTable';
 import { Modes } from './Modes';
 import type { Lang } from './lab';
@@ -8,51 +12,85 @@ import { usePurse } from './parlor';
 import { beep } from './tableFx';
 import { legal, type Action } from './holdemGame';
 import { rank } from './holdem';
-import { advance, deal, fresh, locals, models, net, replay, total, type HandRun } from './holdemRun';
+import {
+  advance,
+  deal,
+  fresh,
+  net,
+  type HandRun,
+  applyHedra,
+  dealHedra,
+  holdemModel,
+  holdemEntrants,
+  holdemView,
+  prepareNextHand,
+  canContinue,
+  cancelHand,
+  openingStacks,
+  winningSeats,
+  seatPosition,
+  restoreHand,
+} from './holdemRun';
+import { hedraEnabled, hedraError, requestMove } from './hedraGames';
+import { ModelPicker, useEntrants } from './ModelPicker';
 import './holdem.css';
 
-function resume(key: string, watch: boolean) {
+function resume(key: string, watch: boolean): HandRun {
   try {
-    const r: HandRun = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    if (
-      r?.key?.startsWith('holdem-') &&
-      Array.isArray(r.notes) &&
-      Number.isInteger(r.index) &&
-      r.index >= 0 &&
-      r.index < total &&
-      (!r.game || (!watch && r.game.seats.length === 4 && r.game.log.length === r.notes.length + 2))
-    )
-      return r;
+    const saved = restoreHand(JSON.parse(sessionStorage.getItem(key) ?? 'null'), watch);
+    if (saved) return saved;
   } catch {}
-  return fresh();
+  const run = fresh();
+  return watch && hedraEnabled ? { ...run, button: Math.floor(Math.random() * 3) } : run;
 }
 const sign = (n: number) => (n > 0 ? '+' + n : String(n));
 const pct = (x: number) => Math.round(x * 100) + '%';
 export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () => void; watch: boolean }) {
   const storage = 'ai-casino:holdem-v1-' + watch;
   const [run, setRun] = useState(() => resume(storage, watch));
-  const [step, setStep] = useState<number | null>(null);
+  const [entrants, chooseEntrants] = useEntrants(watch ? 'pokerRace' : 'holdem', 3);
   const [size, resize] = useState(0);
   const { chips, settlePoker, history, refill } = usePurse();
   const help = useRef<HTMLDialogElement>(null),
     review = useRef<HTMLDialogElement>(null);
-  const film = useMemo(() => replay(run.index), [run.index]);
+  const [active, enable] = useState(false);
+  const [issue, fail] = useState<unknown>(null);
   const ticket = run.receipt ?? history.find((t) => t.id === run.key);
-  const end = film.steps.length;
-  const pos = ticket ? (step ?? end) : 0;
-  const playback = usePlayback(lang, pos, end, setStep);
-  const g = watch ? film.frames[pos] : run.game;
-  const done = g?.street === 'done',
-    running = watch && !!ticket && !done;
-  const picking = watch && !ticket;
+  const g = run.game;
+  const locked = !!(g || run.stacks || ticket);
+  const live = locked ? run.source === 'hedra' : hedraEnabled && (watch || run.source !== 'classic');
+  const handNo = run.handNo ?? 1;
+  const lineup = locked ? holdemEntrants(run) : entrants;
+  const done = g?.street === 'done';
+  const picking = watch && !ticket && !run.game;
   const actor = g?.actor ?? -1;
-  const names = watch ? models : locals;
+  const { mask, profiles, names, name, style, opponents } = usePokerSeats(
+    run.key,
+    lang,
+    watch,
+    run.pick,
+    locked,
+    done || handNo > 1,
+    run.profiles,
+    live,
+    lineup,
+    run.assignment,
+  );
   const { moves, call, minRaise, maxRaise } = g ? legal(g) : { moves: [], call: 0, minRaise: 0, maxRaise: 0 };
   const target = Math.min(maxRaise, Math.max(minRaise, size));
   const stake = ticket?.stake ?? Math.min(run.stake ?? 20, chips >= 50 ? 50 : chips >= 20 ? 20 : 10);
-  const buy = run.buy || Math.min(200, chips);
+  const buy = run.buy || (watch ? 200 : Math.min(200, chips));
+  const choosing = !run.game && !ticket;
+  const between = (choosing && !!run.stacks) || !!run.receipt;
+  const stacks = g ? openingStacks(g) : (run.stacks ?? names.map(() => buy));
+  const headsUp = stacks.filter((n) => n > 0).length === 2;
+  const multiple = headsUp ? 1 : 2;
+  const available = !live || hedraEnabled;
+  const enough = !watch && run.stacks ? stacks[0] > 0 && chips >= stacks[0] : chips >= 10;
+  const cannotSettle = watch && done && !ticket && chips < (run.stake ?? 0);
+  const continuing = done && canContinue(run, chips) && available;
+  const pending = live && !!g && !done && (watch || actor > 0);
   const t = (a: string, b: string) => (lang === 'zh' ? b : a);
-  const name = (i: number) => (!watch && i === 0 ? t('You', '你') : names[i]);
   const streets: Record<string, string> = {
     preflop: t('Preflop', '翻牌前'),
     flop: t('Flop', '翻牌'),
@@ -74,8 +112,24 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
       ? ['高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺']
       : ['High card', 'Pair', 'Two pair', 'Trips', 'Straight', 'Flush', 'Full house', 'Quads', 'Straight flush'];
   const profits = done ? net(g) : [];
-  const top = Math.max(...profits);
-  const winners = names.flatMap((_, i) => (profits[i] === top ? [name(i)] : [])).join(' + ');
+  const leaders = done ? winningSeats(g) : [];
+  const winners = leaders.map(name).join(' + ');
+  const results =
+    live && done && run.comments?.some(Boolean) ? pokerResults(watch, profiles, lineup, leaders, stacks) : undefined;
+  const left = g?.seats.flatMap((s, i) => (s.stack > 0 ? [i] : [])) ?? [];
+  const endMessage = cannotSettle
+    ? t('Wallet changed. No bet settled.', '余额已变动，本手未结算。')
+    : !done || !run.receipt
+      ? ''
+      : left.length === 1
+        ? name(left[0]) + t(' wins the table', ' 赢下整桌')
+        : !watch && !g.seats[0].stack
+          ? t('You are out. Start a new table.', '你的筹码已用完，可另开新桌。')
+          : !available
+            ? t('Hedra is unavailable.', 'Hedra 不可用。')
+            : !continuing
+              ? t('Not enough chips to continue.', '余额不足，无法续局。')
+              : '';
   const describe = (j: number) => {
     const r = g!.log[j];
     const n =
@@ -90,30 +144,90 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
     } catch {}
   }, [run, storage]);
   useEffect(() => {
-    if (run.receipt) return;
+    if (run.receipt || run.game?.street !== 'done' || cannotSettle) return;
     const receipt =
-      ticket ?? (!watch && run.game?.street === 'done' ? settlePoker(run.key, locals, net(run.game), run.buy) : null);
-    if (receipt) setRun({ ...run, receipt });
-  }, [watch, run, ticket, settlePoker]);
+      ticket ??
+      settlePoker(run.key, names, net(run.game), watch ? run.stake! : run.buy, watch ? run.pick : undefined, {
+        kind: 'holdem',
+        stacks: openingStacks(run.game),
+      });
+    if (!receipt) return;
+    if (results) recordLiveMatch({ id: run.key, game: 'holdem', mode: watch ? 'pick' : 'play', results });
+    setRun({ ...run, receipt });
+  }, [watch, run, ticket, settlePoker, names, results, cannotSettle]);
   useEffect(() => {
-    if (running && playback.paused) return;
-    if (!running && (watch || actor <= 0)) return;
-    const timer = setTimeout(
-      () => {
-        beep(400, 480);
-        if (running) setStep(pos + 1);
-        else setRun(advance(run));
-      },
-      running ? 1400 : 1020,
-    );
+    if (live || watch || actor <= 0) return;
+    const timer = setTimeout(() => {
+      beep(400, 480);
+      setRun(advance(run));
+    }, 1020);
     return () => clearTimeout(timer);
-  }, [running, actor, run, watch, pos, end, playback.paused]);
-  function lock() {
-    if (!picking || run.pick === undefined || stake > chips) return;
-    if (settlePoker(run.key, models, net(film.result), stake, run.pick)) {
-      playback.start();
-      beep(350, 510);
+  }, [live, actor, run, watch]);
+  // Never resume paid calls automatically on refresh or on a failed turn.
+  useEffect(() => {
+    if (!pending || !active || !hedraEnabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const model = holdemModel(run);
+        const entrant = holdemEntrants(run)[model];
+        if (!entrant || entrant.short !== run.game!.seats[run.game!.actor].name) throw Error('invalid');
+        const reply = await requestMove('holdem', model, holdemView(run.game!), signal, entrant.id);
+        if (signal.aborted) return;
+        const next = applyHedra(run, reply, entrant.id);
+        setRun(next);
+        beep(400, 480);
+      } catch (e) {
+        if (!signal.aborted) {
+          fail(e);
+          enable(false);
+        }
+      }
+    }, 320);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [active, pending, run]);
+  function ready(next: HandRun) {
+    enable(false);
+    fail(null);
+    resize(0);
+    setRun(next);
+  }
+  function newTable() {
+    ready(fresh(run));
+  }
+  function leave() {
+    if (!between) return;
+    try {
+      sessionStorage.removeItem(storage);
+    } catch {
+      /* Already settled, no wallet changes. */
     }
+  }
+  function startHand(prepared: HandRun) {
+    if (!available) return;
+    const base = { ...prepared, assignment: prepared.assignment ?? mask.assignment };
+    const next = live
+      ? dealHedra(base, chips, names, profiles, watch ? stake : undefined, lineup)
+      : deal({ ...base, source: 'classic' }, chips, profiles);
+    fail(null);
+    resize(0);
+    setRun(next);
+    enable(live);
+    beep(440, 600);
+  }
+  function start() {
+    if (!choosing || !enough || (watch && (run.pick === undefined || !stacks[run.pick] || stake > chips))) return;
+    startHand(run);
+  }
+  function nextHand() {
+    if (!continuing) return;
+    const next = prepareNextHand({ ...run, assignment: run.assignment ?? mask.assignment });
+    if (watch) ready(next);
+    else startHand(next);
   }
   function move(action: Action) {
     setRun(advance(run, action, target));
@@ -122,24 +236,25 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
   }
   const seat = (i: number) => {
     const s = g?.seats[i];
-    const show = s && (watch || !i || (done && !s.folded && g.seats.filter((x) => !x.folded).length > 1));
+    const out = locked && stacks[i] === 0;
+    const busted = done && s?.stack === 0;
+    const show = s && !out && (watch || !i || (done && !s.folded && g.seats.filter((x) => !x.folded).length > 1));
     const label = show && g.board.length >= 3 && !s.folded ? categories[rank([...s.hole, ...g.board]).category] : '';
-    const button = (i - (g?.button ?? run.button) + names.length) % names.length;
-    const position = ['D', 'SB', 'BB', ''][button];
+    const position = out || !stacks[i] ? '' : seatPosition(stacks, g?.button ?? run.button, i);
     const active = !!g && !picking && actor === i;
     const chosen = watch && run.pick === i;
     const cls =
       'ht-seat' +
       (active ? ' active' : '') +
-      (s?.folded ? ' folded' : '') +
+      (out ? ' eliminated' : s?.folded ? ' folded' : '') +
       (chosen ? ' chosen' : '') +
-      (done && profits[i] === top ? ' won' : '');
+      (leaders.includes(i) ? ' won' : '');
     const last = g?.log.map((v) => v.seat).lastIndexOf(i) ?? -1;
     const bot = run.notes[last - 2];
-    const comment = done && watch && last >= 2 ? film.steps[last - 2][lang] : undefined;
+    const comment = done && last >= 2 ? run.comments?.[last - 2]?.[lang] : undefined;
     const content = (
       <>
-        {(watch || i > 0) && (
+        {!out && (watch || i > 0) && (
           <SeatHint
             lang={lang}
             name={name(i)}
@@ -151,6 +266,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                 ? (
                     {
                       D: t('Dealer · ', '庄位 · '),
+                      'D/SB': t('Dealer and small blind · ', '庄位兼小盲 · '),
                       SB: t('Small blind · ', '小盲 · '),
                       BB: t('Big blind · ', '大盲 · '),
                     } as Record<string, string>
@@ -163,29 +279,40 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                     pct(bot.price)
                   : g
                     ? t('In pot ', '累计已投 ') + s!.paid + t(' · Stack ', ' · 筹码 ') + s!.stack
-                    : t('Local strategy · ', '本地策略 · ') +
-                      [t('Player', '玩家'), t('Tight', '谨慎'), t('Balanced', '均衡'), t('Bold', '激进')][i])
+                    : live
+                      ? t('Hedra · private hand', 'Hedra · 独立底牌')
+                      : t('Local strategy · ', '本地策略 · ') + style(i))
             }
           />
         )}
-        <Fan id={run.key + '-' + i} seat={0} lang={lang} cards={show ? s.hole : [null, null]} label={name(i)} />
+        {out ? (
+          <span className="ht-out" aria-hidden="true">
+            ×
+          </span>
+        ) : (
+          <Fan id={run.key + '-' + i} seat={0} lang={lang} cards={show ? s.hole : [null, null]} label={name(i)} />
+        )}
         <span className="bj-ribbon">
           {position && <i>{position}</i>}
-          {name(i)} <strong>{done ? sign(profits[i]) : (s?.stack ?? buy)}</strong>
+          {name(i)} <strong>{s?.stack ?? stacks[i]}</strong>
         </span>
         <span className="ht-detail">
-          {s?.folded
-            ? t('Folded', '已弃牌')
-            : label ||
-              (picking
-                ? chosen
-                  ? t('Your pick', '已选中')
-                  : t('Pick', '选我')
-                : s
-                  ? s.stack === 0 && !done
-                    ? actions.allin
-                    : t('In ', '已投 ') + s.paid
-                  : [t('Player', '玩家'), t('Tight', '谨慎'), t('Balanced', '均衡'), t('Bold', '激进')][i])}
+          {done && !out && <b className={profits[i] > 0 ? 'gain' : profits[i] < 0 ? 'loss' : ''}>{sign(profits[i])}</b>}
+          {out || busted
+            ? t('Out', '出局')
+            : s?.folded
+              ? t('Folded', '已弃牌')
+              : label ||
+                (done && leaders.includes(i) ? t('Top', '本手领先') : '') ||
+                (picking
+                  ? chosen
+                    ? t('Your pick', '已选中')
+                    : t('Pick', '选我')
+                  : s
+                    ? s.stack === 0 && !done
+                      ? actions.allin
+                      : t('In ', '已投 ') + s.paid
+                    : style(i))}
         </span>
       </>
     );
@@ -194,6 +321,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
         className={cls}
         key={i}
         aria-pressed={chosen}
+        disabled={out}
         onClick={() => {
           setRun({ ...run, pick: i });
           beep(535);
@@ -208,21 +336,26 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
     );
   };
   const message = done
-    ? (winners === name(0) && !watch ? '' : winners + ' · ') + t('You ', '你 ') + sign(ticket?.delta ?? profits[0])
+    ? (winners === name(0) && !watch ? '' : t('Top · ', '本手领先 · ') + winners + ' · ') +
+      t('You ', '你 ') +
+      (ticket ? sign(ticket.delta) : watch ? '…' : sign(profits[0]))
     : picking
       ? run.pick === undefined
         ? t('Who will win the most?', '谁能赢最多筹码？')
-        : t('Backing ', '押 ') + name(run.pick) + ' · ' + sign(2 * stake)
+        : t('Backing ', '押 ') + name(run.pick) + ' · ' + sign(multiple * stake)
       : !g
-        ? t('Blinds 5 / 10 · Stack ', '盲注 5 / 10 · 每人 ') + buy
+        ? locked
+          ? t('Blinds 5 / 10 · Same table', '盲注 5 / 10 · 原桌继续')
+          : t('Blinds 5 / 10 · Stack ', '盲注 5 / 10 · 每人 ') + buy
         : watch || g.log.length > 2
           ? describe(g.log.length - 1)
           : t('Blinds posted', '盲注已下');
+  if (watch && !g && !hedraEnabled) return <ClubUnavailable game="holdem" lang={lang} toggle={toggle} />;
   return (
     <main className="pt bj hold" lang={lang}>
       <div className="pt-scene" aria-hidden="true" />
-      <a href="#lobby" className="pt-lobby">
-        ‹ {t('Lobby', '大厅')}
+      <a href="#lobby" className="pt-lobby" onClick={leave}>
+        ‹ {between ? t('Leave', '离桌') : t('Lobby', '大厅')}
       </a>
       <button className="pt-lang" onClick={toggle}>
         {t('中文', 'English')}
@@ -230,18 +363,81 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
       <Modes game="holdem" lang={lang} watch={watch} />
       <div className="pt-wallet">
         <i className="pt-coin" />
-        {(running ? chips - ticket!.delta : chips).toLocaleString('en-US')}
+        {chips.toLocaleString('en-US')}
       </div>
       <button className="bj-rules" aria-label={t('Rules', '规则')} onClick={() => help.current?.showModal()}>
         ? <span>{t('Rules', '规则')}</span>
       </button>
       <section className="ht-room">
-        <div className="ht-source">
-          {watch
-            ? 'Neon ' + t('replay', '回放') + ' · ' + (1 + ((run.index + 1) % total)) + ' / ' + total
-            : t('Local bots · No limit', '本地 AI · 无限注')}
+        <div className={watch ? 'ht-heading' : 'ht-heading local'}>
+          {!locked && (
+            <IdentityBar
+              mask={mask}
+              onChange={() => {
+                if (watch) setRun({ ...run, pick: undefined });
+              }}
+            />
+          )}
+          {locked && (
+            <div className="ht-round">
+              {t('Hand ' + handNo, '第 ' + handNo + ' 手')}{' '}
+              <span>
+                · {stacks.filter((n) => n > 0).length}
+                {t(' players', ' 人')}
+              </span>
+            </div>
+          )}
+          {!locked && !watch && hedraEnabled ? (
+            <div className="ht-provider" role="group" aria-label={t('AI source', 'AI 来源')}>
+              {[true, false].map((paid) => (
+                <button
+                  key={String(paid)}
+                  aria-pressed={live === paid}
+                  onClick={() => {
+                    if (paid !== live)
+                      setRun({
+                        ...run,
+                        key: 'holdem-' + crypto.randomUUID(),
+                        source: paid ? 'hedra' : 'classic',
+                        pick: undefined,
+                      });
+                  }}
+                >
+                  {paid ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI')}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="ht-source">
+              {live ? t('Hedra · Paid live', 'Hedra · 付费实时') : t('Local bots · No limit', '本地 AI · 无限注')}
+            </div>
+          )}
+          {live && !locked && (
+            <ModelPicker
+              game="holdem"
+              mode={watch ? 'pick' : 'play'}
+              zh={lang === 'zh'}
+              models={entrants}
+              onChange={(next) => {
+                chooseEntrants(next);
+                setRun({ ...run, key: 'holdem-' + crypto.randomUUID(), pick: undefined });
+              }}
+            />
+          )}
+          {locked && (choosing || continuing) && (
+            <button type="button" className="ht-new" onClick={newTable}>
+              {t('New table', '新桌')}
+            </button>
+          )}
+          {live && choosing && (
+            <div className="ht-fees">
+              <span>
+                {t('Each AI turn and retry uses prepaid Hedra credit.', '每个 AI 回合和重试都会消耗 Hedra 预付余额。')}
+              </span>
+            </div>
+          )}
         </div>
-        <div className="ht-rivals">{(watch ? [0, 1, 2] : [1, 2, 3]).map(seat)}</div>
+        <div className="ht-rivals">{opponents.map(seat)}</div>
         <div className="ht-pot">
           <span>{g ? streets[g.street] : 'TEXAS HOLD’EM'}</span>{' '}
           <b>
@@ -270,34 +466,58 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
             {g && !picking && !done && (
               <span>{!watch && actor === 0 ? t('Your turn', '轮到你了') : name(actor) + t(' to act', ' 行动')}</span>
             )}
-            {watch && (
+            {done && endMessage && <span>{endMessage}</span>}
+            {done && continuing && <span>{t('Stacks carry over · Button moves', '筹码延续 · 庄位轮换')}</span>}
+            {watch && (!done || !endMessage) && (
               <span>
-                {ticket
+                {!picking
                   ? t('Your pick · ', '你押了 ') + name(run.pick!) + ' · ' + stake
-                  : t('Sole winner pays 2 to 1', '押中独赢净赚两倍')}
+                  : headsUp
+                    ? t('Heads-up · Even money', '单挑 · 独赢净赚一倍')
+                    : t('Sole winner pays 2 to 1', '押中独赢净赚两倍')}
               </span>
             )}
           </div>
         </div>
+        {done && handNo === 1 && <IdentityReveal mask={mask} />}
+        {pending && !active && (
+          <div className="ht-source" role="status">
+            {!hedraEnabled
+              ? t('Hedra is unavailable.', 'Hedra 不可用。')
+              : issue
+                ? hedraError(issue, lang === 'zh')
+                : t('Paid hand paused.', '付费牌局已暂停。')}
+          </div>
+        )}
         <div className="ht-controls">
           {done ? (
             <>
+              {ticket && results && (
+                <HallLink zh={lang === 'zh'} model={results.find((r) => r.outcome === 'win')?.model} />
+              )}
               <button className="bj-review" onClick={() => review.current?.showModal()}>
                 {t('Decisions', '决策解读')}
               </button>
-              <button
-                className="pt-primary"
-                disabled={!ticket}
-                onClick={() => {
-                  setRun(fresh(run));
-                  setStep(null);
-                  resize(0);
-                }}
-              >
-                {t('Next hand', '下一局')}
-              </button>
+              {continuing ? (
+                <button key="continue" className="pt-primary" onClick={nextHand}>
+                  {live && !watch ? t('Next hand · Paid', '下一手 · 付费') : t('Next hand', '下一手')}
+                </button>
+              ) : (
+                <button key="restart" className="pt-primary" disabled={!ticket && !cannotSettle} onClick={newTable}>
+                  {t('New table', '新桌')}
+                </button>
+              )}
             </>
-          ) : (!g || picking) && chips < 10 ? (
+          ) : choosing && !available ? (
+            <span>
+              {t(
+                'Hedra is unavailable. Start a new table to practice locally.',
+                'Hedra 不可用，可开新桌与本地 AI 练习。',
+              )}
+            </span>
+          ) : choosing && !enough && chips >= 10 ? (
+            <span>{t('Not enough chips to restore this stack.', '余额不足，无法恢复本桌筹码。')}</span>
+          ) : choosing && !enough ? (
             <button className="pt-primary" onClick={refill}>
               {t('Refill', '补充筹码')}
             </button>
@@ -314,22 +534,35 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                   onClick={() => setRun({ ...run, stake: n })}
                 />
               ))}
-              <button className="pt-primary" onClick={lock} disabled={run.pick === undefined}>
-                {t('Lock bet', '确认下注')}
+              <button className="pt-primary" onClick={start} disabled={run.pick === undefined || !stacks[run.pick]}>
+                {t('Bet · Paid', '付费开局')}
               </button>
             </>
-          ) : running ? (
-            playback.controls
           ) : !g ? (
-            <button
-              className="pt-primary"
-              onClick={() => {
-                setRun(deal(run, chips));
-                beep(440, 600);
-              }}
-            >
-              {t('Deal', '发牌')}
+            <button className="pt-primary" onClick={start}>
+              {live ? t('Deal · Paid', '付费发牌') : t('Deal', '发牌')}
             </button>
+          ) : pending ? (
+            <>
+              {active ? (
+                <span>{t('Waiting for ', '等待 ') + name(actor)} …</span>
+              ) : (
+                hedraEnabled && (
+                  <button
+                    className="pt-primary"
+                    onClick={() => {
+                      fail(null);
+                      enable(true);
+                    }}
+                  >
+                    {issue ? t('Retry · Paid', '付费重试') : t('Resume · Paid', '付费继续')}
+                  </button>
+                )
+              )}
+              <button className="bj-review" onClick={() => ready(cancelHand(run))}>
+                {t('Cancel hand', '取消本手')}
+              </button>
+            </>
           ) : actor === 0 ? (
             <>
               {maxRaise > 0 && (
@@ -368,16 +601,41 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
           )}
         </p>
         <p>
+          {t(
+            'Each seat starts with up to 200 chips. The next hand keeps seats and stacks, rotates the dealer and skips players who busted. Heads-up, the dealer posts the small blind. Leave ends your table. New table resets seats and stacks. Your wallet keeps all settled results.',
+            '每人起始最多 200 枚筹码。下一手保留座位和剩余筹码，庄位顺延，跳过已出局玩家。只剩两人时，庄位兼小盲。离桌结束本桌对局，新桌重新安排座位和起始筹码，钱包余额保留。',
+          )}
+        </p>
+        <p>
           {watch
             ? t(
-                'Nine recorded Neon hands. Only spectators see all hole cards. Back the highest net profit. A sole win earns twice your stake, a shared win refunds your pick, otherwise you lose your stake.',
-                '9 局 Neon 实测回放。只有观众能看全场底牌。按净收益排名，押中独赢净赚两倍，押中并列冠军退注，否则扣除下注。',
+                'Pick the player who earns the most this hand. Re-pick each hand. A sole win pays 2 to 1 with three players, or 1 to 1 with two. Backing a joint winner returns your stake. Only spectators see all hole cards.',
+                '每手重新押冠军，按本手净收益排名。三人局押中独赢净赚两倍，单挑净赚一倍，押中并列冠军退还下注。只有观众能看全场底牌。',
               )
-            : t(
-                'Three local bots estimate their chances against random hands. Equal stacks reset every hand, up to 200. The slider sets your total bet for this street. Only your net result changes your balance.',
-                '三位本地 AI 用随机模拟估算胜率。每局筹码相等，上限 200。滑杆设置本轮加注后的总额。结算时只计净输赢。',
-              )}
+            : live
+              ? t(
+                  'Each Hedra opponent sees its own cards and the public table. Raise to a total for this street. Your net chips settle when the hand ends.',
+                  'Hedra 对手各自只能看到自己的底牌和牌桌公开信息。滑杆设置本轮加注后的总额，每手结束按个人净输赢结算。',
+                )
+              : t(
+                  'Local bots estimate their chances against random hands. The slider sets your total bet for this street. Your balance reflects your net result each hand.',
+                  '本地 AI 用随机模拟估算胜率。滑杆设置本轮加注后的总额，每手按个人净输赢结算。',
+                )}
         </p>
+        <p>
+          {t(
+            'Blind play reveals opponents after the first hand. Their names stay visible for the rest of the table. Open play shows names from the start.',
+            '盲选模式在第一手结束时揭晓对手，续局会一直显示名字。明牌模式从开局就显示名字。',
+          )}
+        </p>
+        {live && (
+          <p>
+            {t(
+              'Each AI move and retry uses prepaid credit. Cancelling stops further turns without settling chips. Prior or in-flight requests may still cost credit.',
+              'AI 每步行动和重试消耗预付余额。取消只会停止后续行动，不结算筹码，已发出的请求仍可能计费。',
+            )}
+          </p>
+        )}
         <p>{t('Virtual chips only. No cash value.', '仅限虚拟筹码，无现金价值。')}</p>
       </dialog>
       {done && (
@@ -387,7 +645,7 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
           </button>
           <h2>{t('Decisions', '决策解读')}</h2>
           <p>
-            {watch
+            {live
               ? t(
                   'Short comments supplied by each model at play time. They may be wrong.',
                   '各模型出牌时提供的简短说明，可能有误。',
@@ -405,8 +663,13 @@ export function HoldemTable({ lang, toggle, watch }: { lang: Lang; toggle: () =>
                   {streets[entry.street]} · {describe(i + 2)}
                 </b>
                 <br />
-                {watch
-                  ? film.steps[i][lang]
+                {live
+                  ? run.comments?.[i]
+                    ? (run.comments[i]?.[lang] ?? t('No public comment', '无公开说明')) +
+                      ' · ' +
+                      run.comments[i]?.ms +
+                      ' ms'
+                    : ''
                   : bot
                     ? t('Equity ', '权益 ') + pct(bot.equity) + t(' · Price ', ' · 跟注门槛 ') + pct(bot.price)
                     : ''}

@@ -1,3 +1,5 @@
+import {hedraEnabled} from './hedraGames';
+import { botIcon, flaskIcon, Frame, pixels, sparkle, sprite, spyIcon } from './CasinoArt';
 import { specials, isArcade, games, gameFor, type GameId } from './games';
 import './lobby.css';
 import { useEffect, useRef, useState } from 'react';
@@ -16,88 +18,6 @@ export const tables: { mode: Mode; name: Text }[] = [
   { mode: 'blind', name: { en: 'Blind Bet', zh: '盲猜' } },
 ];
 
-/* Pixel art: one character per pixel. */
-const palette: Record<string, string> = {
-  K: '#1b0b14',
-  W: '#f8f3e6',
-  S: '#c9cbd8',
-  D: '#858aa3',
-  N: '#4a2a1d',
-  Y: '#fff3b0',
-  G: '#ffc94d',
-  O: '#d98a1f',
-  R: '#dd2c40',
-  M: '#8c1228',
-  T: '#46e6d4',
-  C: '#17918f',
-  E: '#46c766',
-  F: '#1c7a3c',
-};
-
-function pixels(rows: string[], top = 0) {
-  return rows.flatMap((row, y) =>
-    Array.from(row.matchAll(/([A-Z])\1*/g), (run) => (
-      <rect
-        key={`${run.index}-${y}`}
-        x={run.index}
-        y={y + top}
-        width={run[0].length}
-        height={1}
-        fill={palette[run[0].charAt(0)]}
-      />
-    )),
-  );
-}
-
-function sprite(rows: string[]) {
-  return (
-    <svg
-      className="lobby-sprite"
-      viewBox={`0 0 ${rows[0]?.length ?? 1} ${rows.length}`}
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-    >
-      {pixels(rows)}
-    </svg>
-  );
-}
-
-const spyIcon = sprite([
-  '........KKKKKKKK........',
-  '.......KDSWWWWSSK.......',
-  '......KDSSWWWWSSDK......',
-  '......KKMMMMMMMMKK......',
-  '...KKKDDSSSSSSSSDDKKK...',
-  '..KDDDSSSSSSSSSSSSDDDK..',
-  '...KKKKKKKKKKKKKKKKKK...',
-  '....KGOKKKKKKKKKKOGK....',
-  '....KSKKTTTKKTTTKKSK....',
-  '....KDKKTTEKKETTKKDK....',
-  '.....KDKKKKKKKKKKDK.....',
-  '......KKSSSSSSSSKK......',
-  '....KGGKDDDDDDDDKGGK....',
-  '....KOGGKKKKKKKKGGOK....',
-  '.....KOGGKMMMMKGGOK.....',
-  '....KKOOGGKRRGGGOOKK....',
-  '...KMKKOOGKRRKGOOKKMK...',
-  '..KMMMKOKGKMKKGOKKMMMK..',
-  '..KMMMKOKKKKKKKOKKMMMK..',
-  '...KKKKKKKKKKKKKKKKKK...',
-]);
-const botIcon = sprite([
-  '......GG......',
-  '......KK......',
-  '..KKKKKKKKKK..',
-  '.KWWWWWWWWWWK.',
-  'KKWKKKKKKKKWKK',
-  'TKWKTTKKTTKWKT',
-  'TKWKTTKKTTKWKT',
-  'KKWKKKKKKKKWKK',
-  '.KWWWKRRKWWWK.',
-  '.KSWWWWWWWWSK.',
-  '..KKKKKKKKKK..',
-]);
-
 const chipIcon = sprite([
   '...KKKKKKKK...',
   '.KKRRWWWWRRKK.',
@@ -114,6 +34,24 @@ const chipIcon = sprite([
   '...KKKKKKKK...',
 ]);
 
+const trophyIcon = sprite([
+  '...KYYYYYYYYK...',
+  '.KKKYWGGGGGOKKK.',
+  'KOOGYWGGGGGOGGOK',
+  'KG.KYWGGGGGOK.GK',
+  '.KGKYGGYGGGOKGK.',
+  '..KOKGYGGGOKOK..',
+  '...KKGYGGGOKK...',
+  '.....KGGGOK.....',
+  '......KGOK......',
+  '......KGOK......',
+  '.....KYGGOK.....',
+  '....KKKKKKKK....',
+  '...KOOGYYYOOK...',
+  '...KNNNNNNNNK...',
+  '...KKKKKKKKKK...',
+]);
+
 const cardsIcon = sprite([
   '.KKKKKKKK.......',
   'KWWWWWWKKKKKKKK.',
@@ -128,23 +66,6 @@ const cardsIcon = sprite([
   '.KKKKKKWWWWWWWWK',
   '......KSSSSSSSSK',
   '.......KKKKKKKK.',
-]);
-
-const flaskIcon = sprite([
-  '...KKKKKK...',
-  '...KWWWSK...',
-  '....KWSK....',
-  '....KWSK....',
-  '....KWSK....',
-  '...KWWWSK...',
-  '...KTWTTK...',
-  '..KTTTTTCK..',
-  '..KTWTTTCK..',
-  '.KTTTTWTCCK.',
-  '.KTTWTTTCCK.',
-  'KTTTTTTTCCCK',
-  'KCCCCCCCCCCK',
-  '.KKKKKKKKKK.',
 ]);
 
 const pointer = sprite([
@@ -176,8 +97,6 @@ const laurel = sprite([
   '....OGGG.',
   '......OOG',
 ]);
-
-const sparkle = sprite(['...Y...', '...Y...', '..YWY..', 'YYWWWYY', '..YWY..', '...Y...', '...Y...']);
 
 const chevron = sprite([
   '......YY',
@@ -338,16 +257,6 @@ function readSound(): boolean {
   }
 }
 
-function Frame({ tone }: { tone: 'plum' | 'green' | 'crimson' | 'night' }) {
-  return (
-    <span className={`lobby-frame is-${tone}`} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 function Sheet({
   title,
   close,
@@ -455,13 +364,21 @@ function Help({ zh }: { zh: boolean }) {
       </ol>
       <p>
         {zh
-          ? '模型对决：先研究另外三题的结果，再押哪个模型更强。每个模型回答改动后的题目 5 次，答对多者胜，平局退还下注。可选“赢 2 次以上”：你押的一方多对至少 2 次，盈利翻倍；否则（包括平局）输掉下注。'
-          : 'Model Showdown: study three other results, then back a model. Each gets five attempts at the changed question; more correct answers wins, and a tie refunds your stake. Optional Win by 2+: double profit if your side wins by two or more, otherwise you lose your stake, ties included.'}
+          ? '默认盲选，每局打乱座位和代号，开局前可切明牌。只有 AI 赛马可根据战绩猜模型，猜中加 5 筹码，猜错或跳过不扣。其他桌在终局揭晓身份。'
+          : 'Blind play shuffles seats and aliases. Switch to Open before the deal. Only AI Derby lets you guess the model from past results. A hit earns 5 chips. A miss or skip is free. Other tables reveal identities at the finish.'}
+      </p>
+      {hedraEnabled && <p>{zh
+        ? '在 Hedra 桌点「选模型」，取消勾选一位，再选替补。确认阵容后可切换盲选或明牌。选模型免费，开局后锁定阵容。'
+        : 'Choose Models at a Hedra table. Deselect a player and pick a replacement, then apply the lineup. Selection is free. The lineup locks at the start.'}</p>}
+      <p>
+        {zh
+          ? '模型对决先看原题战绩，再押改题后谁答对更多。平局退注。选择「至少赢 2 题」后，必须净胜至少 2 题才能赢得双倍收益。'
+          : 'In Showdown, compare original scores and back whoever gets more answers right after the edit. A tie refunds a standard pick. The double-profit bet requires a lead of at least two.'}
       </p>
       <p>
         {zh
-          ? '难倒 AI：选出让它答对变少的那处改动，先赢 2 手者胜。每场可偷看一次，翻开两张牌的前 2 次回答。'
-          : 'Trap the AI: pick the one edit that costs it correct answers. First to 2 hands wins. One Peek per match shows the first 2 answers on both cards.'}
+          ? '难倒 AI 里，同一个模型挑战两道题。押哪道题修改后答对次数下滑更多，先赢两手者胜。每场可偷看一次。'
+          : 'In Trap the AI, predict which edit causes a bigger drop in correct answers for one model. First to two wins. You can peek once per match.'}
       </p>
       <p>
         {zh
@@ -470,13 +387,13 @@ function Help({ zh }: { zh: boolean }) {
       </p>
       <p>
         {zh
-          ? '21 点押冠军：看三款模型的起手牌和其他局战绩，选一家押它赢。独赢净赚两倍，押中并列冠军或全部爆牌时退回筹码。'
+          ? '21 点押冠军：看三款模型的起手牌，选一家押它赢。独赢净赚两倍，押中并列冠军或全部爆牌时退回筹码。'
           : 'Blackjack, Pick the Champ. Study three opening hands and prior results, then back a model. A solo win pays 2 to 1. A shared win for your pick or all seats busting returns your stake.'}
       </p>
       <p>
         {zh
-          ? '德州扑克：亲自上桌对战三个本地 AI，或观看三家模型的实测回放，押净收益最高的一家。'
-          : 'Texas Hold’em lets you play against three local bots or pick the top earner in a recorded Neon hand.'}
+          ? '德州扑克：亲自上桌对战三位对手，或押哪一家净收益最高。'
+          : 'Play Texas Hold’em against three opponents or pick the top earner.'}
       </p>
       <p>
         {zh
@@ -490,8 +407,8 @@ function Help({ zh }: { zh: boolean }) {
       </p>
       <p>
         {zh
-          ? '这是单人游戏。筹码是虚拟的，没有现金价值。AI 赛马使用 Neon 实测回放。大劫案支持 Neon 实时竞速、回放和本地策略。卧底支持 Neon 实时对局和本地练习。模型擂台使用模拟数据。'
-          : 'You play solo. Chips are virtual and have no cash value. AI Derby uses Neon replays. Heist offers live Neon races, replays and local crews. Undercover supports live Neon and local practice. Model Arena uses demo data.'}
+          ? '单人游戏，虚拟筹码没有现金价值。实时对局由 Hedra 提供，开局和重试会消耗 API 预付额度。回放、本地练习和擂台演示不发起推理请求。'
+          : 'Solo play with virtual chips and no cash value. Live games and retries use prepaid Hedra API credit. Replays, local practice and Arena demos use no inference credit.'}
       </p>
     </>
   );
@@ -775,20 +692,27 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
         <span>{zh ? '开始' : 'Play'}</span>
         {sparkle}
       </a>
-      <a className="lobby-btn lobby-lab" href="#explore" onClick={() => play([520])}>
-        <Frame tone="plum" />
-        {flaskIcon}
-        <span>{zh ? '实验室' : 'Lab'}</span>
-      </a>
-      <button className="lobby-btn lobby-help" type="button" onClick={() => open('help')} aria-haspopup="dialog">
-        <Frame tone="plum" />
-        <b aria-hidden="true">?</b>
-        <span>{zh ? '帮助' : 'Help'}</span>
-      </button>
+      <div className="lobby-links">
+        <a className="lobby-btn lobby-lab" href="#explore" onClick={() => play([520])}>
+          <Frame tone="plum" />
+          {flaskIcon}
+          <span>{zh ? '实验室' : 'Lab'}</span>
+        </a>
+        <a className="lobby-btn lobby-hall" href="#hall" onClick={() => play([520, 660])}>
+          <Frame tone="night" />
+          {trophyIcon}
+          <span>{zh ? '名人堂' : 'Hall of Fame'}</span>
+        </a>
+        <button className="lobby-btn lobby-help" type="button" onClick={() => open('help')} aria-haspopup="dialog">
+          <Frame tone="plum" />
+          <b aria-hidden="true">?</b>
+          <span>{zh ? '帮助' : 'Help'}</span>
+        </button>
+      </div>
 
       {panel === 'arena' && (
         <Sheet title={zh ? '模型擂台' : 'Model Arena'} close={zh ? '关闭' : 'Close'} onClose={() => setPanel(null)}>
-          <p className="mode-invite">{zh ? '经典评测桌 · 模拟数据' : 'Classic challenges · demo data'}</p>
+          <p className="mode-invite">{hedraEnabled?(zh?'Hedra 实时对决 · 可切换免费演示':'Hedra live · Free demos available'):(zh ? '经典评测桌 · 模拟数据' : 'Classic challenges · demo data')}</p>
           <div className="mode-choice legacy-games">
             {tables.map((t, i) => (
               <a key={t.mode} href={'#table/' + t.mode}>
@@ -832,15 +756,15 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
                       : 'Take on an AI at the same dealer’s table.'
                     : choice === 'dice'
                       ? zh
-                        ? '和三位本地 AI 轮流叫骰，抓住虚张声势的对手'
-                        : 'Bid or challenge three local bots.'
+                        ? '和三位 AI 轮流叫骰，抓住虚张声势的对手'
+                        : 'Bid or challenge three AI opponents.'
                       : choice === 'flower'
                         ? zh
-                          ? '与三位本地 AI 闷牌、加注、比牌'
-                          : 'Play blind, raise or duel three local bots.'
+                          ? '与三位 AI 闷牌、加注、比牌'
+                          : 'Play blind, raise or duel three AI opponents.'
                         : zh
-                          ? '和三位本地 AI 对战，赢下底池'
-                          : 'Take the pot against three local bots.'}
+                          ? '和三位 AI 对战，赢下底池'
+                          : 'Take the pot against three AI opponents.'}
               </small>
             </a>
             <a href={'#table/' + choice + '/champ'}>
@@ -856,8 +780,8 @@ export function Lobby({ lang, toggle, choice }: { lang: Lang; toggle: () => void
                     ? '押哪款模型能最先带着钻石撤离。'
                     : 'Pick the first model to escape with the diamond.'
                   : zh
-                    ? '用虚拟筹码选一家，再看三款模型的 Neon 对局回放。'
-                    : 'Pick one of three models with virtual chips and watch a Neon replay.'}
+                    ? '押一款模型，观看三方对决。'
+                    : 'Back one of three models and watch them compete.'}
               </small>
             </a>
           </div>

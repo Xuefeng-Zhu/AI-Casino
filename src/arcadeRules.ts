@@ -1,12 +1,6 @@
-import deck from './derby.json';
 import { begin, step, moves, guards, forecast, maps, suggest, type Run, type Power } from './heist';
 
-export const names = ['Opus', 'Sonnet', 'Kimi'];
 export const crews = ['Dash', 'Ghost', 'Atlas'];
-export const baseline = [0, 1, 2, 3].map((t) => {
-  const group = deck.filter((q) => q.type === t);
-  return names.map((_, s) => group.reduce((n, q) => n + q.runs[s].ms, 0) / group.length);
-});
 export function shuffled<T>(list: T[], random = Math.random) {
   const out = list.slice();
   for (let i = out.length - 1; i > 0; i--) {
@@ -15,21 +9,7 @@ export function shuffled<T>(list: T[], random = Math.random) {
   }
   return out;
 }
-export function points(id: number, handicap: boolean) {
-  const q = deck[id];
-  const times = q.runs.map(({ answer, ms }, i) =>
-    answer !== q.answer ? Infinity : ms / (handicap ? baseline[q.type][i] : 1),
-  );
-  return times.map((t) => (isFinite(t) ? 3 - times.filter((x) => x < t).length : 0));
-}
 export const top = (scores: number[]) => scores.flatMap((v, i) => (v === Math.max(...scores) ? [i] : []));
-export function heat() {
-  return shuffled([0, 1, 2, 3]).map((t) => shuffled(deck.flatMap((q, i) => (q.type === t ? [i] : [])))[0]);
-}
-export function score(ids: number[], handicap: boolean, sprint: number) {
-  return ids.reduce((s, id, k) => points(id, handicap).map((v, i) => s[i] + v * (k === sprint ? 2 : 1)), [0, 0, 0]);
-}
-
 // Floor distance to the next objective, ignoring patrols.
 export function distances(r: Run) {
   const map = maps[r.level];

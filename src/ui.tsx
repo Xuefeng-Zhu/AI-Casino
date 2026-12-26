@@ -50,86 +50,180 @@ export function Meter({ value, total }: { value: number; total: number }) {
   );
 }
 
-const INK = '#17130d';
-const CREAM = '#fbf3e3';
-const GOLD = '#dda63a';
-const RED = '#c63e28';
-const GREEN = '#064223';
+// Two screen pixels per grid unit at the standard thumbnail size.
+const palette: Record<string, string> = {
+  K: '#1c0c23', N: '#43304c', W: '#fffdf1', I: '#ffebc6', B: '#e2b486', D: '#a36a56',
+  Y: '#fff5a1', G: '#ffbd3d', O: '#d6762d', H: '#ff9d84', R: '#f53950', M: '#a71840',
+};
 
-const cup = (x: number, y: number) => (
-  <g transform={`translate(${x} ${y})`}>
-    <path d="M4 0h12l4 23H0Z" fill={RED} />
-    <path d="M1 18h18l1 5H0Z" fill={GOLD} />
-    <path d="M13 3l2 12M10.500 3l1 12M15 6l1 9" strokeWidth=".8" />
-    <path d="M6 3 4.500 14" stroke={CREAM} />
-  </g>
-);
+// Batch each shade into one path so a long list of cases stays lightweight.
+function tile(rows: string[]) {
+  const paths = new Map<string, string>();
+  rows.forEach((row, y) => {
+    for (const { 0: run, index } of row.matchAll(/([A-Z])\1*/g)) {
+      const color = run[0];
+      paths.set(color, (paths.get(color) ?? '') + `M${index} ${y}h${run.length}v1H${index}Z`);
+    }
+  });
+  return Array.from(paths, ([color, d]) => <path key={color} fill={palette[color]} d={d} />);
+}
 
-const pips = (points: [number, number][]) =>
-  points.map(([x, y]) => <circle key={`${x},${y}`} cx={x} cy={y} r="1.900" fill={INK} stroke="none" />);
+const cup = tile([
+  '..KKKKKKK..',
+  '..KHHHRRK..',
+  '..KHRRRMK..',
+  '..KWRRRMK..',
+  '.KRHRRRMMK.',
+  '.KRHRRRMMK.',
+  '.KHRRRRMMK.',
+  '.KHRRRRMMK.',
+  'KRRRRRRMMMK',
+  'KYYGGGGGGOK',
+  'KMMRRRRMMMK',
+  'KKKKKKKKKKK',
+]);
+
+const heart = tile([
+  '.KKKKKK.........',
+  '.KWWWWKKKKK.....',
+  'KWWIWWWWWWKKKKK.',
+  'KWIIIIIIIWWWWWK.',
+  'KIIIIIIIIIIIIRBK',
+  'KIIIIIIIIIIIRRRK',
+  'KIIIIIIIIIIIIRBK',
+  'KIIIIRRIRRIIIIBK',
+  'KIIIRRRRRRRIIIBK',
+  'KIIIRRRRRRRIIIBK',
+  'KIIIIRRRRRIIIIBK',
+  'KIIIIIRRRIIIIIBK',
+  'KIIIIIIRIIIIIIBK',
+  'KIIIIIIIIIIIIIBK',
+  'KIIIIIIIIIIIIIBK',
+  'KKKKKIIIIIIIIIBK',
+  '....KKKKKIIIIIBK',
+  '........KKKKKIBK',
+  '............KKK.',
+]);
+
+const spade = tile([
+  '.........KKKKKK.',
+  '....KKKKKWWWWWK.',
+  '.KKKWWWWWWWWWWWK',
+  '.KWWWWWWIIIIIIIK',
+  'KWWIIIIIIIIIIIIK',
+  'KWIKIIIIIIIIIIIK',
+  'KWKKKIIIIIIIIIIK',
+  'KWIKIIIIKIIIIIIK',
+  'KWIIIIIKKKIIIIIK',
+  'KWIIIIKKKKKIIIIK',
+  'KWIIIKKKKKKKIIIK',
+  'KWIIIKKKKKKKIIIK',
+  'KWIIIIKIKIKIIIIK',
+  'KWIIIIIKKKIIKIIK',
+  'KWIIIIIIIIIKKKIK',
+  'KWIIIIIIIIIIKIBK',
+  'KWIIIIIIIIIBBBBK',
+  'KWIIIIBBBBBKKKK.',
+  'KIBBBBKKKKK.....',
+  '.KKKKK..........',
+]);
+
+const die = tile([
+  '....KKKKKKKKKK.',
+  '...KWWWWWWWWWWK',
+  '..KWWWWWWWWWWDK',
+  '.KWWWWWWWWWWDDK',
+  'KWWWWWWWWWWBDDK',
+  'KWIIIIIIIIIBDDK',
+  'KWIIIIIIIIIBDDK',
+  'KWIIIIIIIIIBDDK',
+  'KWIIIIIIIIIBDDK',
+  'KWIIIIIIIIIBDDK',
+  'KWIIIIIIIIIBDK.',
+  'KWIIIIIIIIIBK..',
+  'KWIIIIIIIIIK...',
+  'KWBBBBBBBBBK...',
+  '.KKKKKKKKKK....',
+]);
+
+const scroll = tile([
+  '..KKKKKKKKKKKKKKKKKKKK..',
+  '.KGGGGGGGGGGGGGGGGGGGYK.',
+  'KGYYYYYYYYYYYYYYYYYYYOGK',
+  'KGGGGGGGGGGGGGGGGGGGGOKK',
+  '.KOOOOOOOOOOOOOOOOOOOOK.',
+  '..KKIIIIIIIIIIIIIIIIBK..',
+  '...KWIIIIIIIIIIIIIIIBK..',
+  '...KWIDDDDDDDDDDDDIIBK..',
+  '...KWIIIIIIIIIIIIIIIBK..',
+  '...KWIDDDDDDDDDIIIIIBK..',
+  '...KWIIIIIIIIIIKKKKIBK..',
+  '...KWIDDDDDIIIKHRRRMKK..',
+  '...KWIIIIIIIIKHRRGRRMK..',
+  '...KWIDDDDDIIKRRGYGRMK..',
+  '...KWIIIIIIIIKRRRGRMMK..',
+  '..KKBBBBBBBBBBKRMMMMKK..',
+  '.KYYYYYYYYYYYYYKKKKRKK..',
+  'KGGOOGGGGGGGGGKRMKMRKK..',
+  'KOGKOGGGGGGGGGKMMKKRMK..',
+  '.KOOOOOOOOOOOKKMK.KKMK..',
+  '..KKKKKKKKKKKKKK...KKK..',
+]);
 
 const art: Record<Kind, ReactNode> = {
   cups: (
     <>
-      <path d="M7 45h66" stroke={GOLD} />
-      {cup(8, 20)}
-      {cup(52, 20)}
-      {cup(30, 11)}
-      <circle cx="40" cy="41" r="4" fill={GOLD} />
-      <path d="M40 43.500l2.500-2.500" strokeWidth=".8" />
+      <path fill="#122533" d="M4 21h32v2H4z" />
+      <g transform="translate(15 3)">{cup}</g>
+      <g transform="translate(4 10)">{cup}</g>
+      <g transform="translate(26 10)">{cup}</g>
+      <g transform="translate(17 16)">
+        {tile(['..KKK..', '.KYYGK.', 'KYWYGOK', 'KYGGGOK', 'KGGGOOK', '.KOOOK.', '..KKK..'])}
+      </g>
     </>
   ),
   cards: (
     <>
-      <g transform="rotate(-11 30 28)">
-        <rect x="17" y="9" width="25" height="36" rx="2.500" fill={GOLD} />
-        <path d="M20 12h19v30H20ZM20 19l7-7M20 26l14-14M20 33l19-19M20 40l19-19M25 42l14-14M32 42l7-7" strokeWidth=".9" />
-      </g>
-      <g transform="rotate(9 50 28)">
-        <rect x="37" y="9" width="26" height="37" rx="2.500" fill={CREAM} />
-        <path d="M50 18c-3 5-8 7-8 12a4 4 0 0 0 7 2.500L47 38h6l-2-5.500a4 4 0 0 0 7-2.500c0-5-5-7-8-12Z" fill={INK} stroke="none" />
-        <path d="M40 17l2-5 2 5M41 15.500h2M56 39l2 4 2-4" strokeWidth="1" />
-      </g>
+      <path fill="#321c3c" d="M8 20h26v3H8z" />
+      <g transform="translate(22 4) scale(-1 1)">{heart}</g>
+      <g transform="translate(34 4) scale(-1 1)">{spade}</g>
     </>
   ),
   dice: (
     <>
-      <path d="M11 47h28M46 44h25" stroke={GOLD} />
-      <g transform="rotate(-9 26 30)">
-        <path d="M13 20l6-7h23v21l-6 8Z" fill={GOLD} />
-        <rect x="13" y="20" width="23" height="23" rx="2.500" fill={CREAM} />
-        <path d="M36 20l6-7M38 22v16M40 19v16" strokeWidth=".8" />
-        {pips([[18.500, 25.500], [30.500, 25.500], [24.500, 31.500], [18.500, 37.500], [30.500, 37.500]])}
+      <path fill="#171939" d="M7 21h25v3H7z" />
+      <g transform="translate(20 4)">
+        {die}
+        <path fill={palette.N} d="M4 2h2v1H4zM10 2h2v1h-2zM13 4h1v1h-1zM12 7h1v1h-1zM12 10h1v1h-1z" />
+        <path fill={palette.M} d="M4 7h4v4H4z" />
+        <path fill={palette.R} d="M5 7h3v3H5z" />
       </g>
-      <g transform="rotate(12 58 28)">
-        <path d="M46 20l5-6h20v18l-5 7Z" fill={GOLD} />
-        <rect x="46" y="20" width="20" height="20" rx="2.500" fill={CREAM} />
-        <path d="M66 20l5-6M68 21v14" strokeWidth=".8" />
-        {pips([[51, 25], [56, 30], [61, 35]])}
+      <g transform="translate(5 8)">
+        {die}
+        <path fill={palette.N} d="M8 2h2v1H8zM13 4h1v1h-1zM12 7h1v1h-1zM12 10h1v1h-1z" />
+        <path fill={palette.K} d="M2 5h2v2H2zM8 5h2v2H8zM5 8h2v2H5zM2 11h2v2H2zM8 11h2v2H8z" />
       </g>
     </>
   ),
-  rules: (
-    <>
-      <path d="M22 9h36v33H22Z" fill={CREAM} />
-      <path d="M22 6h38a4 4 0 0 1 0 8H22a4 4 0 0 1 0-8ZM20 39h38a4 4 0 0 1 0 8H20a4 4 0 0 1 0-8Z" fill={GOLD} />
-      <path d="M28 20h23M28 25h23M28 30h13" />
-      <path d="M53 16v21M55.500 16v21M24 10h30M24 43h28" strokeWidth=".8" />
-      <circle cx="48" cy="33" r="4.500" fill={RED} />
-      <path d="M46 33l1.500 1.500 2.500-3" stroke={CREAM} />
-    </>
-  ),
+  rules: <g transform="translate(8 3)">{scroll}</g>,
+};
+
+const plates: Record<Kind, [string, string]> = {
+  cups: ['#126463', '#0a4249'],
+  cards: ['#b23d57', '#702445'],
+  dice: ['#4557a7', '#303074'],
+  rules: ['#78428b', '#4a275e'],
 };
 
 export function Spot({ kind }: { kind: Kind }) {
-  const green = kind === 'cups' || kind === 'dice';
+  const [light, shade] = plates[kind];
   return (
-    <svg className="ui-spot" viewBox="0 0 80 54" width="80" height="54" aria-hidden="true"
-      fill="none" stroke={INK} strokeWidth="1.500" strokeLinejoin="round" strokeLinecap="round">
-      <rect x="1" y="1" width="78" height="52" rx="4" fill={green ? GREEN : RED} />
-      <path d="M4 14L14 4M4 20L20 4M4 26L26 4M54 50l22-22M60 50l16-16M66 50l10-10"
-        stroke={CREAM} strokeWidth=".7" opacity=".3" />
-      <rect x="3.500" y="3.500" width="73" height="47" rx="2" stroke={GOLD} strokeWidth=".8" />
+    <svg className="ui-spot" viewBox="0 0 40 27" width="80" height="54" aria-hidden="true" shapeRendering="crispEdges">
+      <path fill={palette.K} d="M2 0h36v1h1v1h1v23h-1v1h-1v1H2v-1H1v-1H0V2h1V1h1z" />
+      <path fill={shade} d="M2 1h36v1h1v23h-1v1H2v-1H1V2h1z" />
+      <path fill={light} d="M2 1h36v1h1v12H1V2h1z" />
+      <path fill="#ffda87" opacity=".55" d="M2 1h36v1H2zM1 2h1v22H1z" />
+      <path fill={palette.Y} d="M5 4h1v1h1v1H6v1H5V6H4V5h1zM36 22h1v1h1v1h-1v1h-1v-1h-1v-1h1z" />
       {art[kind]}
     </svg>
   );

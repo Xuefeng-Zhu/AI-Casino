@@ -1,57 +1,39 @@
-# Hackathon log
+# AI Casino · Build Break
 
-- **Project:** AI Casino
-- **Event:** Build Break
-- **What it does:** Play and predict outcomes in a virtual casino with live model races, recorded hands and paired prompt evaluations.
-- **Live app:** not deployed
-- **Repo:** https://github.com/Xuefeng-Zhu/AI-Casino (private)
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
-- **Components:** none
-- **Partner stack:** convex, neon, hedra (optional recorder)
-- **Convex features:** schema, tables, indexes, realtime queries, mutations
-- **Auth:** none
-- **AI models:** glm-5.3 (optional recorder), Claude Opus 5.6, Claude Sonnet 5.6, Kimi K3.1 Pro Fast, DeepSeek V4.1 Flash 1214 Fast (Neon)
-- **Started:** 2026-12-25T20:37:53Z
-- **Last updated:** 2026-12-26T01:05:49.500Z
+Play and predict outcomes in a three-floor virtual casino, then compare the models that actually played. The [private repository](https://github.com/Xuefeng-Zhu/AI-Casino) contains the local app and operator tools. The frontend and Convex backend have no public deployment. Guests use a browser profile without account sign-in. Project work began on 2026-12-25.
+
+## What to try
+
+1. Follow the [local setup](README.md#quick-start). For a free tour, play Blackjack against the EV Bot, test a House A versus House B challenge or inspect the Heist strategy demo.
+2. For live play, [enable Hedra](README.md#optional-live-hedra-tables). Choose **Models** at a table, select distinct entrants and start a hand. The standard picker offers 10 models. Heist Sandbox accepts three entrants from six compatible models and requires the player’s own key. Live calls can spend prepaid credit.
+3. Finish the hand. Open [Hall of Fame](http://127.0.0.1:5191/#hall), then reopen **Models** for the same game and mode. The result follows each Hedra model ID across changes of seat or lineup. A replayed settlement cannot increase a model’s totals twice.
+4. In AI Derby, run three models through the same four legs. Titles for correct answers, points and first-place finishes require participation in every leg of all completed live races in this browser’s history. Tied leaders share the award.
+
+## How results are counted
+
+Only completed live Hedra matches update the Hall and model picker. Play, Pick and Sandbox have separate totals. Practice, demos, abandoned hands and Lab imports stay outside these records. The [scoring guide](README.md#ai-hall-of-fame) covers the ten games, including the single-model accuracy measure for Trap the AI.
+
+The app keeps the statistics in browser storage for this exact origin and browser profile. Tabs on that origin share saved results. Hall data has no cloud sync. Clearing site data removes it, and results can be temporary if the browser blocks storage. [Live statistics](src/liveStats.ts), [model selection](src/ModelPicker.tsx) and [Derby awards](src/hallStats.ts) implement these rules. The Hall reflects the games played here. Sparse results and changing opponents limit comparisons.
 
 ## Partner evidence
 
-- **Convex:** Local reactive records, guest-scoped imports, one score per sample and private operator mutation for shared results (`convex/schema.ts`, `convex/lab.ts`, `src/store.ts`).
-- **Hedra:** Optional operator recorder calls the text inference API for paired prompts. Tested with fixtures only. No Hedra run was performed (`operator/record.ts`, `tests/record.test.ts`).
+- **Hedra inference** drives live decisions across all three floors. The local server validates entrant IDs, checks catalog prices and reserves spending against a shared budget. See [the roster](src/hedraRoster.ts), [live provider](operator/hedraLive.ts) and [move API](operator/hedraMoveApi.ts).
+- **Hedra CPU Sandboxes** let Heist models author strategies. A syntax check precedes practice. A model can repair its code up to three times using diagnostics and failed patrol traces. The best practice revision faces the same held-out patrols as direct plans, drafts and first fixes. The [benchmark](operator/heistBenchmark.ts), [sandbox client](operator/hedraSandbox.ts) and [comparison UI](src/HeistSandbox.tsx) use a separate player-funded flow. The historical [Hedra practice example](src/heistEvolutionReplay.json) in Strategy evolution is free to inspect and adds no result.
+- **Treg** supplies the [public schema catalog](operator/tregCatalog.json) for the optional Derby relay. Each model chooses a schema and answers a question about its inputs. The server reads a bundled snapshot without running a third-party operation.
+- **Convex** supports optional Lab sync through [tables and indexes](convex/schema.ts), [queries and mutations](convex/lab.ts) and the [browser store](src/store.ts). It supports guest-scoped imports, a score per sample and private operator publication. A completed Undercover hand can open in [Lab review](src/clueReview.ts). That review stays in the current tab.
+- **Sentry** provides optional [browser error reporting](src/browserSentry.ts) and [local API traces](operator/sentryServer.ts) with allowlisted fields, model latency and token totals when available.
 
-## Log
+## Development and verification log
 
 ### 2026-12-25
-Built eight bilingual prompt pairs and synthetic samples for the explorer (`src/deck.ts`, `src/lab.ts`).
-Added evidence drilldown, JSON import and export, and comparisons on shared challenges (`src/CaseView.tsx`, `src/Explore.tsx`, `src/Comparison.tsx`).
-Connected predictions and round history. Verified concurrent submissions, duplicate imports and guest isolation against local Convex (`src/Play.tsx`, `convex/lab.ts`).
-The start time comes from the first source file's creation time. This standalone workspace has no Git history.
 
-Added Pixel Parlor with a selectable pixel art lobby, three solo table modes and a link from each result to the matching Lab case. The game replays synthetic data with local virtual chips. Game outcomes do not update evaluation scores. Tested a tie, a win, mobile table switching and the Lab link in a separate browser preview. No paid calls were made by the game.
+- Built eight bilingual prompt pairs and 16 synthetic practice samples for the Lab. Added individual answers, import and export, comparisons and round history. Checked guest isolation, duplicate imports and concurrent predictions against local Convex.
+- Built the pixel lobby and solo prediction games. Tested payouts, ties, phone-sized layouts, language switching, peeking and rematches with synthetic examples.
+- Added deterministic Reverse Poker deals and a separate [calibration runner](operator/calibrate.ts). Checked the 32-prompt plan and offline failure handling. This dry check supplies no performance results.
+- Added Blackjack against a local expected-value bot and checked hit, stand, double, session recovery and post-hand review in local previews. Added Heist mission art, pixel characters, patrol direction indicators and keyboard movement.
 
-Model Showdown now exposes three other matchups for scouting, replays five answers per house, and offers a standard pick or a two-point winning margin. Checked a 4–1 double-profit win, a 2–5 loss, reveal skipping, a Lab case link and both languages in a separate local preview. The seven scored matchups use synthetic examples. Results can recur in scouting and later play, so game picks measure practice, not blind human evaluation. No external inference ran during gameplay.
+### 2026-12-26
 
-Trap the AI now pairs two edits for one house. The first to two hands wins, with a single peek per match. Tested a 2–0 finish, disabled repeat peek and rematch reset on a phone-sized browser viewport.
-
-### 2026-12-25 - working tree
-Added deterministic Reverse Poker deals and a separate operator calibration runner (operator/reversePoker.ts, operator/calibrate.ts). Verified 32 paired prompts, dry-run limits and offline failure cases. The game still reads demo records.
-
-Ran a separate Neon pilot with Claude Opus 5.6 High using seed 20261226. All eight independent calls returned a valid, correct seat. The four matched deals test the pipeline only. No model ranking follows from this sample. The planned 96 Hedra requests remain on hold. Local evidence is in output/reverse-poker-neon-pilot/results.csv.
-
-Compared three additional zero-priced Neon endpoints on the same eight pilot questions. All 24 new requests were correct. Reused the prior eight Opus answers. No paired differences appeared on the four deals. See output/reverse-poker-neon-free/report.md for endpoint names and limitations. No Hedra inference ran.
-
-Added Blackjack Duel, a player and a local expected-value bot sharing the same initial cards, draw sequence and dealer. The player's net against the dealer settles virtual chips. The post-hand review replays each available choice at the first disagreement with the bot completing the hand. No external inference is used by this game. Verified hit, stand, double, resume, skip, review and game history in an isolated local preview. Checked English and Chinese across desktop and phone layouts. The main preview is local only.
-
-Added separate hands by default and optional identical hands. Recorded 125 valid decisions across 96 plays of 32 selected blackjack hands on zero-priced Neon Opus, Sonnet and Kimi endpoints. DeepSeek did not complete the set. The app replays recorded actions locally and shows a single-deck opening reference. No Hedra calls. Tested the two modes, in-progress reload and opponent review on a separate browser origin. Local evidence is in output/blackjack-neon/pilot.md.
-
-- Split the local lobby into Classic and AI Arena floors. Nested champion picks in Blackjack and Texas Hold’em. Verified 18 Neon Blackjack replays (75 moves) and 9 Neon Hold’em replays (51 moves). Live interactive Hold’em uses local bots. No Hedra calls or deployment.
-
-- Opened 3F Bluff Club locally with playable Liar’s Dice and Zha Jin Hua. Validated six Neon matches per game and 85 public decision comments. Four tables now offer Play and Pick the Champ on entry, public seat reads and playback controls. No new hosted services or deployment.
-
-- Added AI Derby and Casino Heist to 2F and Undercover to 3F. The three synthetic challenges are grouped under Model Arena. Derby replays 48 final answers on 16 shared Neon questions. All were correct. The next pricing check returned HTTP 403, so the last eight planned questions were left out. Heist and Undercover use local strategies. Verified the production build, 460 tests and browser play on an isolated local preview. No Hedra requests or deployment.
-
-- Undercover now supports live Neon clues, follow-ups and secret ballots. Verified a Chinese round with all four zero-priced models, including DeepSeek. DeepSeek subsequently returned HTTP 429. The three-model Quick mode completed a separate English browser round with seven accepted responses. Four-model games remain optional. Local practice stays offline.
-- Refreshed both Heist modes with illustrated mission art, pixel characters, patrol direction arrows, objective tracking and keyboard movement. Verified desktop and phone layouts locally. No deployment.
-
-- Added live Neon Heist and six verified replays. All three tied on the normal maps. At high alert Opus and Sonnet tied in 28, 20 and 22 turns. Kimi was caught twice and took 30 turns on the third map. A truncated Kimi response on the second high-alert map was retried before scoring. Results cover only these races. Verified 72 high-alert starts, refresh during a live browser race, mobile replay controls, production build and 477 tests. No deployment.
+- Previous live integration checks completed a four-model Hedra Undercover round and three Heist races. All three races ended without an escape. In the last one Kimi reached the diamond and ran out of turns. The checks also confirmed a sanitized test error and live model spans in Sentry. This small sample describes those games only.
+- Added the player-funded Heist comparison with explicit cost confirmation, cancellation and strategy evolution. The initial checks used browser fixtures, hand-written Deno samples and mocked provider responses. The separate historical Hedra practice example illustrates revisions and retained versions.
+- Connected completed Hedra games to the Hall and the picker. Local browser checks with intercepted responses covered Play and Pick in Texas Hold’em, Liar’s Dice and Zha Jin Hua. Checks included custom lineups, blind seats, retries, refresh, cancellation, settlement and the next picker’s records. The same tables were checked with live play disabled. These checks used no paid inference and provide no evidence of model strength.

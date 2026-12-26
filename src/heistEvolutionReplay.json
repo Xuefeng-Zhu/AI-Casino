@@ -1,0 +1,241 @@
+{
+  "level": 0,
+  "alert": false,
+  "rows": [
+    {
+      "model": "deepseek-v4.1-flash-1017",
+      "bestRound": 1,
+      "history": [
+        {
+          "round": 0,
+          "mode": "draft",
+          "syntax": "passed",
+          "wins": 1,
+          "invalid": 0,
+          "turns": 28,
+          "issues": ["caught"],
+          "retained": true,
+          "practice": [
+            {
+              "clock": 0,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 0,
+                "freeze": 0
+              }
+            },
+            {
+              "clock": 2,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 0,
+                "freeze": 0
+              }
+            },
+            {
+              "clock": 5,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 0,
+                "freeze": 0
+              }
+            }
+          ]
+        },
+        {
+          "round": 1,
+          "baseRound": 0,
+          "mode": "optimize",
+          "syntax": "passed",
+          "wins": 3,
+          "invalid": 0,
+          "turns": 84,
+          "issues": [],
+          "retained": true,
+          "practice": [
+            {
+              "clock": 0,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 14,
+                "freeze": 15
+              }
+            },
+            {
+              "clock": 2,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 13,
+                "freeze": 15
+              }
+            },
+            {
+              "clock": 5,
+              "plan": {
+                "route": [
+                  28, 21, 14, 15, 16, 17, 18, 19, 20, 13, 6, 5, 4, 3, 10, 17, 24, 31, 30, 31, 24, 17, 16, 15, 14, 21,
+                  28, 35
+                ],
+                "cloak": 0,
+                "freeze": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "bestRound": 0,
+      "history": [
+        {
+          "round": 0,
+          "mode": "draft",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 0,
+          "turns": 0,
+          "issues": ["incomplete"],
+          "retained": true,
+          "practice": [
+            { "clock": 0, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } },
+            { "clock": 2, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } },
+            { "clock": 5, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } }
+          ]
+        },
+        {
+          "round": 1,
+          "baseRound": 0,
+          "mode": "optimize",
+          "syntax": "truncated",
+          "wins": 0,
+          "invalid": 3,
+          "turns": 0,
+          "issues": ["truncated"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": null, "fault": "truncated" },
+            { "clock": 2, "plan": null, "fault": "truncated" },
+            { "clock": 5, "plan": null, "fault": "truncated" }
+          ]
+        },
+        {
+          "round": 2,
+          "baseRound": 1,
+          "mode": "syntax",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 3,
+          "turns": 0,
+          "issues": ["output"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": null, "fault": "route" },
+            { "clock": 2, "plan": null, "fault": "route" },
+            { "clock": 5, "plan": null, "fault": "route" }
+          ]
+        },
+        {
+          "round": 3,
+          "baseRound": 0,
+          "mode": "optimize",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 0,
+          "turns": 0,
+          "issues": ["incomplete"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } },
+            { "clock": 2, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } },
+            { "clock": 5, "plan": { "route": [35, 35, 35, 35, 35, 35, 35, 35, 35, 35], "cloak": 10, "freeze": 7 } }
+          ]
+        }
+      ]
+    },
+    {
+      "model": "nemotron-3.5-super-vl-120b-a12b",
+      "bestRound": 0,
+      "history": [
+        {
+          "round": 0,
+          "mode": "draft",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 0,
+          "turns": 0,
+          "issues": ["incomplete"],
+          "retained": true,
+          "practice": [
+            { "clock": 0, "plan": { "route": [35], "cloak": 0, "freeze": 0 } },
+            { "clock": 2, "plan": { "route": [35], "cloak": 0, "freeze": 0 } },
+            { "clock": 5, "plan": { "route": [35], "cloak": 0, "freeze": 0 } }
+          ]
+        },
+        {
+          "round": 1,
+          "baseRound": 0,
+          "mode": "optimize",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 3,
+          "turns": 0,
+          "issues": ["runtime"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": null, "fault": "reference" },
+            { "clock": 2, "plan": null, "fault": "reference" },
+            { "clock": 5, "plan": null, "fault": "reference" }
+          ]
+        },
+        {
+          "round": 2,
+          "baseRound": 0,
+          "mode": "optimize",
+          "syntax": "failed",
+          "wins": 0,
+          "invalid": 3,
+          "turns": 0,
+          "issues": ["syntax"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": null, "fault": "entry" },
+            { "clock": 2, "plan": null, "fault": "entry" },
+            { "clock": 5, "plan": null, "fault": "entry" }
+          ]
+        },
+        {
+          "round": 3,
+          "baseRound": 2,
+          "mode": "syntax",
+          "syntax": "passed",
+          "wins": 0,
+          "invalid": 3,
+          "turns": 0,
+          "issues": ["runtime"],
+          "retained": false,
+          "practice": [
+            { "clock": 0, "plan": null, "fault": "property" },
+            { "clock": 2, "plan": null, "fault": "property" },
+            { "clock": 5, "plan": null, "fault": "property" }
+          ]
+        }
+      ]
+    }
+  ]
+}

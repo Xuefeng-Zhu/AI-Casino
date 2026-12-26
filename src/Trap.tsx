@@ -1,4 +1,7 @@
 import './trap.css';
+import { useIdentity, ArenaIdentity } from './identity';
+import {demos} from './lab';
+const houses=[...new Set(demos.map(s=>s.model))];
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from './lab';
 import { usePurse } from './parlor';
@@ -50,8 +53,11 @@ export function Trap({ lang, toggle }: { lang: Lang; toggle: () => void }) {
   const firstCard = useRef<HTMLButtonElement>(null);
   const t = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
-  const { hand, cards, model } = round;
+  const { hand, cards } = round;
+  const seat=houses.indexOf(round.model);
+  const mask=useIdentity(hand.key,houses,lang,{single:true,pick:seat,demo:true});
   const done = ticket !== null && flips >= SETTLED;
+  const model=done?round.model:mask.name(seat);
   const won = ticket !== null && ticket.pick === hand.winner;
   const score = [wins[0] + (done && won ? 1 : 0), wins[1] + (done && !won ? 1 : 0)] as [number, number];
   const over = Math.max(...score) >= 2;
@@ -152,6 +158,7 @@ export function Trap({ lang, toggle }: { lang: Lang; toggle: () => void }) {
       </div>
       <small className="pt-demo" title={t('Results are synthetic', '结果为合成数据')}>{t('Demo', '演示')}</small>
 
+      <ArenaIdentity mask={mask} locked={!!ticket} revealed={done} reset={()=>{setPick(null);setRound(dealTraps(history));}}/>
       <section className="tr-board">
         <small>
           {t(`Hand ${wins[0] + wins[1] + 1}/3 · ${model} · Only one edit hurts`, `第 ${wins[0] + wins[1] + 1}/3 手 · ${model} · 只有一处改动会让它退步`)}

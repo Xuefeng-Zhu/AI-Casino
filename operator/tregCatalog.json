@@ -1,0 +1,84 @@
+{
+  "entries": [
+    { "id": "crawl4ai.weather.forecast.daily", "required": [], "optional": ["days", "latitude", "longitude", "place"] },
+    { "id": "crawl4ai.google.maps.reviews", "required": ["place"], "optional": ["limit", "sort"] },
+    { "id": "serper.google.serp.patents", "required": ["q"], "optional": ["page", "autocorrect"] },
+    {
+      "id": "litescrape.google_play.search.books",
+      "required": [],
+      "optional": [
+        "hl",
+        "gl",
+        "q",
+        "chart",
+        "next_page_token",
+        "section_page_token",
+        "see_more_token",
+        "books_category",
+        "age",
+        "price",
+        "timeout"
+      ]
+    },
+    {
+      "id": "serpapi.google-flights",
+      "required": ["engine", "departure_id", "arrival_id", "outbound_date"],
+      "optional": ["type", "return_date", "currency"]
+    },
+    {
+      "id": "exa.web.search.publications",
+      "required": ["query", "category"],
+      "optional": ["numResults", "startPublishedDate", "includeDomains", "contents"]
+    },
+    {
+      "id": "parallel.travel.flights.search",
+      "required": ["origin", "destination", "departure_date"],
+      "optional": [
+        "return_date",
+        "adults",
+        "children",
+        "infants_in_seat",
+        "infants_on_lap",
+        "cabin",
+        "max_stops",
+        "max_price",
+        "currency",
+        "max_duration_minutes",
+        "include_airlines",
+        "exclude_airlines",
+        "departure_hours",
+        "arrival_hours",
+        "return_hours",
+        "return_arrival_hours",
+        "sort",
+        "advanced_settings",
+        "session_id",
+        "client_model"
+      ]
+    },
+    {
+      "id": "search1api.web.screenshot",
+      "required": ["url"],
+      "optional": [
+        "format",
+        "full_page",
+        "viewport",
+        "wait_until",
+        "wait_for_selector",
+        "selector",
+        "delay_ms",
+        "timeout_ms",
+        "quality",
+        "omit_background",
+        "color_scheme",
+        "animations"
+      ]
+    }
+  ],
+  "menus": {
+    "treg-race-1": [2, 1, 5, 0],
+    "treg-race-2": [5, 4, 2, 3],
+    "treg-race-3": [3, 5, 2, 7],
+    "treg-race-4": [7, 0, 2, 6]
+  }
+}

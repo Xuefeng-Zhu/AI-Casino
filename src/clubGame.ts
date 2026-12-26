@@ -173,13 +173,13 @@ export function viewForActor(g: Club) {
       .map(({ actor, move, out, cost }) => ({ actor, move, out, cost })),
   };
 }
-export function clubBot(g: Club, random = Math.random) {
+export function clubBot(g: Club, random = Math.random, profile = g.actor) {
   const state = viewForActor(g);
-  if (g.kind === 'flower') return flowerBot(state, random);
-  const { active, cards, bid, actor, moves } = state;
+  if (g.kind === 'flower') return flowerBot(state, random, profile);
+  const { active, cards, bid, moves } = state;
   const count = (v: number) => cards.filter((c) => +c === v).length;
   const mean = ((active.length - 1) * 5) / 6;
-  const bias = [0, -0.25, 0.05, 0.55][actor];
+  const bias = [0, -0.25, 0.05, 0.55][profile];
   if (bid) {
     const [n, v] = bidParts(bid);
     if (n > count(v) + mean + 0.85 + bias + random() * 1.15 || moves.length === 1) return 'challenge';

@@ -1,5 +1,9 @@
-import { usePlayback } from './Playback';
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { HallLink } from './HallLink';
+import { recordLiveMatch } from './liveStats';
+import { ClubUnavailable } from './ClubUnavailable';
+import { IdentityBar, IdentityReveal } from './identity';
+import { pokerResults, usePokerSeats } from './pokerSeats';
+import { useState, useRef, useEffect } from 'react';
 import type { Lang } from './lab';
 import { Fan } from './BlackjackTable';
 import { usePurse } from './parlor';
@@ -9,6 +13,7 @@ import {
   apply,
   bidParts,
   clubBot,
+  viewForActor,
   cost,
   createClub,
   profit,
@@ -18,10 +23,11 @@ import {
   type Kind,
   type Entry,
 } from './clubGame';
-import { movie, nextMatch, restore } from './clubRun';
+import { clubEntrants, clubModelSeat, hedraClubMatch, nextMatch, restore } from './clubRun';
+import { hedraEnabled, hedraError, requestMove } from './hedraGames';
+import { ModelPicker, useEntrants } from './ModelPicker';
 import { rankThree } from './threeCard';
 import { beep } from './tableFx';
-import { models, locals } from './holdemRun';
 import './club.css';
 const sign = (n: number) => (n > 0 ? '+' + n : String(n));
 const dots = ['', '5', '19', '159', '1379', '13579', '134679'];
@@ -102,29 +108,42 @@ export function ClubTable({
     dice = kind === 'dice';
   const t = (en: string, cn: string) => (zh ? cn : en);
   const storage = 'ai-casino:club-v1-' + kind + watch;
-  const [run, setRun] = useState(() => restore(kind, storage));
-  const [frame, setFrame] = useState<number | null>(null);
+  const [run, setRun] = useState(() => restore(kind, storage, watch));
+  const [entrants, chooseEntrants] = useEntrants(watch ? kind + 'Race' : kind, 3);
   const [duel, setDuel] = useState(false);
+  // Never restore authorization to spend from storage. A resumed hand needs a fresh click.
+  const [confirmed, confirm] = useState(false);
+  const [failure, fail] = useState<Error>();
   const { chips, settlePoker, refill, history } = usePurse();
   const help = useRef<HTMLDialogElement>(null),
     review = useRef<HTMLDialogElement>(null);
-  const index = run.order[run.at];
-  const { frames, result } = useMemo(() => movie(kind, index), [kind, index]);
   const receipt = run.receipt ?? history.find((t) => t.id === run.id);
-  const picking = watch && !receipt;
-  const end = frames.length - 1;
-  const pos = receipt ? (frame ?? end) : 0;
-  const playback = usePlayback(lang, pos, end, setFrame);
-  const g = watch ? frames[pos] : run.game;
+  const started = !!receipt || !!run.game;
+  const paid = started ? run.hedra === true : hedraEnabled && (watch || run.hedra !== false);
+  const picking = watch && !started;
+  const g = run.game;
   const done = !!g?.winners.length;
-  const names = watch ? models : locals;
-  const name = (i: number) => (!watch && i === 0 ? t('You', '你') : names[i]);
-  const stake = receipt?.stake ?? Math.min(run.stake, chips >= 50 ? 50 : chips >= 20 ? 20 : 10);
+  const { mask, profiles, names, name, style, opponents } = usePokerSeats(
+    run.id,
+    lang,
+    watch,
+    run.pick,
+    started,
+    done,
+    run.profiles,
+    paid,
+    started ? clubEntrants(run) : entrants,
+    run.assignment,
+  );
+  const stake =
+    receipt?.stake ??
+    (paid && watch && started ? run.stake : Math.min(run.stake, chips >= 50 ? 50 : chips >= 20 ? 20 : 10));
+  const unsettled = watch && paid && done && !receipt && chips < stake;
   const actor = g?.actor ?? -1;
   const last = g?.log.at(-1);
   const moves = g ? options(g) : [];
   const delta = done ? profit(g!) : [];
-  const running = watch && !!receipt && !done;
+  const results = paid && done ? pokerResults(watch, profiles, clubEntrants(run), g.winners) : undefined;
   const picked = run.pick;
   const category = (cards: string[]) =>
     (zh
@@ -151,50 +170,103 @@ export function ClubTable({
   const losers = last?.out !== undefined ? name(last.out) + t(' out', ' 出局') : '';
   const visibleLast = !dice || last?.round === g?.round ? last : undefined;
   const live = !!g && !done && !picking;
+  const suspended = live && paid && (!confirmed || !hedraEnabled);
+  const modelTurn = live && paid && !g?.pause && (watch || actor !== 0);
+  const source = paid ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI');
   useEffect(() => {
     try {
       sessionStorage.setItem(storage, JSON.stringify(run));
     } catch {}
   }, [storage, run]);
   useEffect(() => {
-    if (run.receipt || watch || !run.game?.winners.length) return;
+    if (run.receipt || !run.game?.winners.length || unsettled) return;
     const settled =
       receipt ??
-      settlePoker(run.id, locals, profit(run.game), run.game.limit, undefined, { kind, winners: run.game.winners });
-    if (settled) setRun({ ...run, receipt: settled });
-  }, [receipt, run, watch, kind, settlePoker]);
+      settlePoker(run.id, names, profit(run.game), watch ? run.stake : run.game.limit, watch ? run.pick : undefined, {
+        kind,
+        winners: run.game.winners,
+      });
+    if (!settled) return;
+    if (results) recordLiveMatch({ id: run.id, game: kind, mode: watch ? 'pick' : 'play', results });
+    setRun({ ...run, receipt: settled });
+  }, [receipt, run, watch, kind, settlePoker, names, unsettled, results]);
   useEffect(() => {
-    if (!g || done || picking || playback.paused) return;
-    if (!watch && (g.pause || actor === 0)) return;
+    if (paid || watch || !g || done || g.pause || actor === 0) return;
     const timer = setTimeout(
       () => {
         beep(395, 515);
-        if (watch) setFrame(pos + 1);
-        else setRun({ ...run, game: apply(g, clubBot(g)) });
+        setRun({ ...run, game: apply(g, clubBot(g, Math.random, profiles[g.actor])) });
       },
-      g.pause ? 2800 : last?.move.startsWith('duel:') ? 2400 : watch ? 1450 : 1050,
+      last?.move.startsWith('duel:') ? 2400 : 1050,
     );
     return () => clearTimeout(timer);
-  }, [actor, g, run, done, watch, pos, end, picking, playback.paused]);
+  }, [actor, g, run, done, watch, paid]);
+
+  useEffect(() => {
+    if (!paid || !hedraEnabled || !confirmed || !run.game || done) return;
+    const game = run.game;
+    // Dice players decide when to roll again. In spectator mode rerolls are free.
+    if (!watch && (game.pause || game.actor === 0)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const advance = async () => {
+      try {
+        let next: Club;
+        if (game.pause) next = apply(game, 'roll');
+        else {
+          const seat = clubModelSeat(game, run.profiles!);
+          const view = { ...viewForActor(game), limit: game.limit };
+          const modelId = clubEntrants(run)[seat].id;
+          const answer = await requestMove(kind, seat, view, signal, modelId);
+          if (signal.aborted) return;
+          if (answer.model !== modelId || !view.moves.includes(answer.move)) throw Error('model');
+          next = apply(game, answer.move, answer.en && answer.zh ? { en: answer.en, zh: answer.zh } : undefined);
+        }
+        if (!signal.aborted) {
+          setRun({ ...run, game: next });
+          beep(395, 515);
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          fail(error instanceof Error ? error : Error('offline'));
+          confirm(false);
+        }
+      }
+    };
+    // One request per actor turn. Toggling the language does not restart it.
+    const timer = window.setTimeout(advance, game.pause ? 2200 : 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [run, kind, watch, paid, confirmed, done]);
+
+  function startHedra() {
+    if (!hedraEnabled || started || chips < 10 || (watch && picked === undefined)) return;
+    setRun(
+      hedraClubMatch({ ...run, assignment: mask.assignment }, watch, kind, chips, profiles, stake, undefined, entrants),
+    );
+    fail(undefined);
+    confirm(true);
+    beep(345, 560);
+  }
+  function next() {
+    setRun({ ...nextMatch(kind, run), hedra: paid });
+    setDuel(false);
+    fail(undefined);
+    confirm(false);
+  }
   function play(move: string) {
     if (!g || watch || done || (!g.pause && actor !== 0)) return;
     setDuel(false);
     setRun({ ...run, game: apply(g, move) });
     beep(475, 580);
   }
-  function lock() {
-    if (picked === undefined || !picking) return;
-    const ticket = settlePoker(run.id, models, profit(result), stake, picked, { kind, winners: result.winners });
-    if (ticket) {
-      setRun({ ...run, receipt: ticket });
-      playback.start();
-      beep(430, 610);
-    }
-  }
   function finishSpectating() {
     let current = run.game;
-    if (watch || !current || current.active.includes(0)) return;
-    while (!current.winners.length) current = apply(current, current.pause ? 'roll' : clubBot(current));
+    if (paid || watch || !current || current.active.includes(0)) return;
+    while (!current.winners.length)
+      current = apply(current, current.pause ? 'roll' : clubBot(current, Math.random, profiles[current.actor]));
     setRun({ ...run, game: current });
   }
   const showAll = done || g?.pause;
@@ -216,9 +288,7 @@ export function ClubTable({
           ? t('Your pick', '已选中')
           : t('Pick', '选我')
         : !g
-          ? i === 0
-            ? t('Player', '玩家')
-            : [t('Player', '玩家'), t('Tight', '谨慎'), t('Balanced', '均衡'), t('Bold', '激进')][i]
+          ? style(i)
           : dice
             ? latest
               ? action(latest.move)
@@ -233,7 +303,7 @@ export function ClubTable({
       (out && dice && !cards.length
         ? t('Eliminated in a previous round', '此前已出局')
         : !g
-          ? t('Local AI · ', '本地 AI · ') + detail
+          ? source + ' · ' + detail
           : !dice
             ? (done ? category(g.hands[i]) + ' · ' : '') +
               (g.seen[i]
@@ -270,7 +340,10 @@ export function ClubTable({
             ) : out ? (
               <span className="club-out">×</span>
             ) : (
-              <span className={'cup-art cup-' + i} aria-label={t('Covered cup', '未开盅')}>
+              <span
+                className={'cup-art cup-' + (i === 0 && !watch ? 0 : 1 + mask.color(profiles[i]))}
+                aria-label={t('Covered cup', '未开盅')}
+              >
                 ◆
               </span>
             )}
@@ -290,7 +363,7 @@ export function ClubTable({
         className={cls}
         aria-pressed={picked === i}
         onClick={() => {
-          setRun({ ...run, pick: i });
+          setRun({ ...run, hedra: paid, pick: i });
           beep(520);
         }}
       >
@@ -316,7 +389,11 @@ export function ClubTable({
             ? t('Opening bid', '本轮首叫')
             : t('Cards dealt face down', '闷牌开局');
   const sub = done
-    ? t('Your net ', '你的净收益 ') + sign(receipt?.delta ?? delta[0])
+    ? unsettled
+      ? t('Insufficient chips. No settlement.', '筹码不足，本局未结算。')
+      : watch && !receipt
+        ? t('Settling…', '结算中…')
+        : t('Your net ', '你的净收益 ') + sign(receipt?.delta ?? delta[0])
     : picking
       ? picked === undefined
         ? t('Select a seat · Win 2 to 1', '点选座位 · 独赢净赚两倍')
@@ -330,6 +407,7 @@ export function ClubTable({
           : (!dice && losers ? losers + ' · ' : '') +
             (!watch && !actor ? t('Your turn', '轮到你了') : name(actor) + t(' to act', ' 行动'));
   const duels = moves.filter((m) => m.startsWith('duel:'));
+  if (watch && !g && !hedraEnabled) return <ClubUnavailable game={kind} lang={lang} toggle={toggle} />;
   return (
     <main className={'pt bj hold club ' + kind} lang={lang}>
       <div className="pt-scene" aria-hidden="true" />
@@ -342,21 +420,58 @@ export function ClubTable({
       <Modes game={kind} lang={lang} watch={watch} />
       <div className="pt-wallet">
         <i className="pt-coin" />
-        {(running ? chips - receipt!.delta : chips).toLocaleString('en-US')}
+        {chips.toLocaleString('en-US')}
       </div>
       <button className="bj-rules" aria-label={t('Rules', '规则')} onClick={() => help.current?.showModal()}>
         ? <span>{t('Rules', '规则')}</span>
       </button>
       <section className="ht-room">
-        <div className="ht-source">
-          {watch
-            ? 'Neon ' + t('replay', '回放') + ' · ' + (run.at + 1) + ' / ' + run.order.length
-            : t('Local bots', '本地 AI')}{' '}
-          · {t('Round ', '第 ')}
-          {g?.round ?? 1}
-          {zh ? ' 轮' : ''}
+        <div className={watch || paid ? 'ht-heading' : 'ht-heading local'}>
+          {(!g || picking) && (
+            <IdentityBar
+              mask={mask}
+              onChange={() => {
+                if (watch) setRun({ ...run, pick: undefined });
+              }}
+            />
+          )}
+          {!started && !watch && hedraEnabled ? (
+            <div className="id-bar club-source" role="group" aria-label={t('Opponent source', '对手来源')}>
+              {[true, false].map((value) => (
+                <button
+                  type="button"
+                  key={String(value)}
+                  aria-pressed={paid === value}
+                  onClick={() => {
+                    if (value !== paid)
+                      setRun({ ...run, id: kind + '-' + crypto.randomUUID(), hedra: value, pick: undefined });
+                  }}
+                >
+                  {value ? t('Hedra · Paid', 'Hedra · 付费') : t('Local bots', '本地 AI')}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="ht-source">
+              {source} · {t('Round ', '第 ')}
+              {g?.round ?? 1}
+              {zh ? ' 轮' : ''}
+            </div>
+          )}
+          {!started && paid && (
+            <ModelPicker
+              game={kind}
+              mode={watch ? 'pick' : 'play'}
+              zh={zh}
+              models={entrants}
+              onChange={(nextRoster) => {
+                chooseEntrants(nextRoster);
+                setRun({ ...run, id: kind + '-' + crypto.randomUUID(), pick: undefined });
+              }}
+            />
+          )}
         </div>
-        <div className="ht-rivals">{(watch ? [0, 1, 2] : [1, 2, 3]).map(seat)}</div>
+        <div className="ht-rivals">{opponents.map(seat)}</div>
         <div className="ht-pot">
           {g && dice && g.bid ? (
             <>
@@ -376,6 +491,18 @@ export function ClubTable({
         <div className="ht-announcement" role="status">
           <strong>{banner}</strong>
           <span>{sub}</span>
+          {paid && !started && (
+            <small>{t('Each AI turn uses prepaid Hedra credit.', '每次 AI 行动都会消耗 Hedra 预付额度。')}</small>
+          )}
+          {suspended && (
+            <small role="alert">
+              {!hedraEnabled
+                ? t('Hedra offline', 'Hedra 未启用')
+                : failure
+                  ? hedraError(failure, zh)
+                  : t('Paused. Resume to spend Hedra credit.', '已暂停，继续将消耗 Hedra 额度。')}
+            </small>
+          )}
           {watch && !done && !dice && (
             <small>
               {t('Spectator view · Bots must look to see their cards', '观众视角 · 看牌后模型才知道自己的牌')}
@@ -385,25 +512,43 @@ export function ClubTable({
           {done && !dice && g && (
             <small>{g.winners.map((i) => name(i) + ' · ' + category(g.hands[i])).join(' / ')}</small>
           )}
-          {watch && receipt && <small>{t('Your pick · ', '你押了 ') + name(picked!) + ' · ' + stake}</small>}
+          {watch && started && <small>{t('Your pick · ', '你押了 ') + name(picked!) + ' · ' + stake}</small>}
         </div>
         {!watch && seat(0)}
+        {done && <IdentityReveal mask={mask} />}
         <div className="ht-controls">
           {done ? (
             <>
+              {receipt && results && <HallLink zh={zh} model={results.find((r) => r.outcome === 'win')?.model} />}
               <button className="bj-review" onClick={() => review.current?.showModal()}>
                 {t('Decisions', '决策解读')}
               </button>
-              <button
-                className="pt-primary"
-                disabled={!receipt}
-                onClick={() => {
-                  setRun(nextMatch(kind, run));
-                  setFrame(null);
-                  setDuel(false);
-                }}
-              >
+              <button className="pt-primary" disabled={!receipt && !unsettled} onClick={next}>
                 {t('Next hand', '下一局')}
+              </button>
+            </>
+          ) : suspended ? (
+            <>
+              {hedraEnabled && (
+                <button
+                  className="pt-primary"
+                  onClick={() => {
+                    fail(undefined);
+                    confirm(true);
+                  }}
+                >
+                  {failure ? t('Retry · Paid', '重试 · 付费') : t('Resume · Paid', '继续 · 付费')}
+                </button>
+              )}
+              <button className="bj-review" onClick={next}>
+                {t('Cancel hand', '取消本局')}
+              </button>
+            </>
+          ) : paid && (modelTurn || (watch && g?.pause)) ? (
+            <>
+              <span>{g?.pause ? t('Rerolling', '准备重摇') : t('Waiting for ', '等待 ') + name(actor)} …</span>
+              <button className="bj-review" onClick={next}>
+                {t('Cancel hand', '取消本局')}
               </button>
             </>
           ) : (!g || picking) && chips < 10 ? (
@@ -423,18 +568,19 @@ export function ClubTable({
                   onClick={() => setRun({ ...run, stake: n })}
                 />
               ))}
-              <button className="pt-primary" onClick={lock} disabled={picked === undefined}>
-                {t('Lock bet', '确认下注')}
+              <button className="pt-primary" onClick={startHedra} disabled={picked === undefined}>
+                {t('Bet · Paid', '确认下注 · 付费')}
               </button>
             </>
-          ) : running ? (
-            playback.controls
           ) : !g ? (
             <button
               className="pt-primary"
               onClick={() => {
+                if (paid) return startHedra();
                 setRun({
                   ...run,
+                  hedra: false,
+                  profiles,
                   game: createClub(
                     kind,
                     4,
@@ -447,6 +593,7 @@ export function ClubTable({
               }}
             >
               {dice ? t('Roll dice', '摇骰子') : t('Deal', '发牌')}
+              {paid && t(' · Paid', ' · 付费')}
             </button>
           ) : !g.active.includes(0) ? (
             <>
@@ -457,9 +604,11 @@ export function ClubTable({
               ) : (
                 <span>{t('Spectating', '观战中')}</span>
               )}
-              <button className="bj-review" onClick={finishSpectating}>
-                {t('See result', '查看结果')}
-              </button>
+              {!paid && (
+                <button className="bj-review" onClick={finishSpectating}>
+                  {t('See result', '查看结果')}
+                </button>
+              )}
             </>
           ) : g.pause ? (
             <button className="pt-primary" onClick={() => play('roll')}>
@@ -536,12 +685,26 @@ export function ClubTable({
           </>
         )}
         <p>
-          {watch
+          {paid
             ? t(
-                'Six recorded Neon games. Back a sole winner for twice your stake in profit, a shared winner for a refund, or lose the stake.',
-                '六局 Neon 实测循环回放。押中独赢净赚两倍，押中并列退注，否则扣除下注。',
+                'Three Hedra models play live. Each model action and retry spends prepaid API credit. Cancelling an unfinished hand does not settle chips. Sent calls can still incur costs.',
+                '三位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消未完对局不结算筹码，已发出的请求仍可能计费。',
               )
             : t('Three local bots. Hover or tap a seat for details.', '对手为三位本地 AI。悬停或点按座位查看解读。')}
+        </p>
+        {paid && watch && (
+          <p>
+            {t(
+              'A sole winner pays twice the stake in profit. Shared wins refund your stake. A miss loses the stake.',
+              '押中独赢净赚两倍，押中并列退注，否则扣除下注。',
+            )}
+          </p>
+        )}
+        <p>
+          {t(
+            'Blind play reveals each opponent’s identity when the hand ends. Open play shows names from the start.',
+            '盲选模式在本局结束时揭晓对手身份，明牌模式从开局就显示名字。',
+          )}
         </p>
         <p>{t('Virtual chips only. No cash value.', '仅限虚拟筹码，无现金价值。')}</p>
       </dialog>
@@ -552,11 +715,8 @@ export function ClubTable({
           </button>
           <h2>{t('Decisions', '决策解读')}</h2>
           <p>
-            {watch
-              ? t(
-                  'Short public comments recorded with each action. Models may be wrong.',
-                  '每一步附模型当时给出的简评，可能有误。',
-                )
+            {paid
+              ? t('Hedra · Moves and optional public comments', 'Hedra · 动作和可选公开简评')
               : t('Action history · Local bots', '公开行动记录 · 本地 AI')}
           </p>
           {!dice &&
