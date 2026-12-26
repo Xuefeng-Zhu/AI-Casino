@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { recordRace, recordSandbox, recordUndercover, verifiedRace } from '../src/arcadeStats';
+import { recordRace, recordSandbox, recordUndercover, verifiedHeistReply, verifiedRace } from '../src/arcadeStats';
 import { recordLiveMatch } from '../src/liveStats';
 import { hedraModels, hedraHeistModels } from '../src/hedraRoster';
 import { startSpy, word } from '../src/undercover';
@@ -100,4 +100,72 @@ it('ranks sandbox improvement independently from the retained escape rate', () =
       attempts: 3,
     })),
   });
+});
+
+it('requires explicit valid skip markers, records the actual finishers only and ignores void races', () => {
+  const log = { ...testLog, lanes: [testLog.lanes[0], [], testLog.lanes[2]] };
+  expect(verifiedRace(log)).toBe(false);
+  const skipped = { seat: 1, reason: 'truncated' } as const;
+  const race = { ...log, skipped: [skipped] };
+  expect(verifiedRace(race)).toBe(true);
+  expect(verifiedRace({ ...log, skipped: [skipped, skipped] })).toBe(false);
+  expect(verifiedRace({ ...log, skipped: [{ ...skipped, seat: 99 }] })).toBe(false);
+  expect(verifiedRace({ ...testLog, skipped: [skipped] })).toBe(false);
+  recordRace('wrong', race, undefined, [1]);
+  recordRace(
+    'void',
+    { ...race, lanes: [log.lanes[0], [], []], skipped: [skipped, { ...skipped, seat: 2 }] },
+    undefined,
+    [],
+  );
+  expect(recordLiveMatch).not.toHaveBeenCalled();
+  recordRace('short', race, undefined, [2]);
+  expect(last()?.results).toEqual([
+    { model: hedraHeistModels[0].id, outcome: 'loss' },
+    { model: hedraHeistModels[2].id, outcome: 'win' },
+  ]);
+});
+
+const cmd = { id: 'test', kind: 'poll', level: 0, clock: 0, alert: false } as const;
+const running = { status: 'running', counts: [0, 1, 2], done: [false, true, false] };
+it('accepts complete progress, rate limits, preflight refusals, expired games and matching finished races', () => {
+  const skipped = [{ seat: 0, reason: 'timeout' }];
+  expect(verifiedHeistReply({ ...running, skipped }, cmd)).toBe(true);
+  const paused = { ...running, skipped, status: 'failed', issue: 'rate', retryAt: 1234, failed: [2] };
+  expect(verifiedHeistReply(paused, cmd)).toBe(true);
+  for (const issue of ['busy', 'expired', 'budget', 'ledger', 'pricing', 'offline', 'model'])
+    expect(verifiedHeistReply({ status: 'failed', issue, counts: [], done: [] }, cmd)).toBe(true);
+  const six = { status: 'running', counts: Array(6).fill(0), done: Array(6).fill(false) };
+  expect(verifiedHeistReply(six, cmd, hedraModels.slice(0, 6).map((m) => m.id))).toBe(true);
+  expect(verifiedHeistReply(six, cmd)).toBe(false);
+  expect(verifiedHeistReply({ status: 'ready', log: testLog }, cmd)).toBe(true);
+});
+
+it('rejects malformed successful HTTP replies before rendering, polling or awarding a result', () => {
+  const paused = { status: 'failed', issue: 'rate', counts: [0, 0, 0], done: [false, false, false] };
+  const ready = { status: 'ready', log: testLog };
+  for (const reply of [
+    null,
+    { error: 'budget' },
+    { status: 'running' },
+    { ...running, status: 'other' },
+    { ...running, counts: [0, 1] },
+    { ...running, counts: [0, -1, 4] },
+    { ...running, done: [false, 0, false] },
+    { ...running, counts: [], done: [] },
+    { ...running, skipped: {} },
+    { ...running, skipped: [null] },
+    { ...running, skipped: [{ seat: 3, reason: 'timeout' }] },
+    { ...running, skipped: [{ seat: 1, reason: 'invalidCode' }] },
+    { ...running, issue: 'budget' },
+    { ...paused, failed: [-1] },
+    { ...paused, retryAt: 'soon' },
+    { ...paused, issue: undefined },
+    { ...paused, issue: 'constructor' },
+    { status: 'ready' },
+    { ...ready, log: { ...testLog, clock: 1 } },
+    { ...ready, log: { ...testLog, lanes: [] } },
+    { ...ready, log: { ...testLog, lanes: testLog.lanes.map(([r]) => [{ ...r, ms: {} }]) } },
+  ])
+    expect(verifiedHeistReply(reply, cmd), JSON.stringify(reply)).toBe(false);
 });

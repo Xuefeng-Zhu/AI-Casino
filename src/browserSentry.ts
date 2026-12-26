@@ -21,7 +21,7 @@ const stages = new Set<Stage>([
   'table-network',
   'table-response',
 ]);
-const actions = new Set<LiveAction>(['speak', 'ask', 'vote', 'reply', 'next', 'debate', 'start', 'retry']);
+const actions = new Set<LiveAction>(['speak', 'ask', 'vote', 'next', 'start', 'retry']);
 const types = new Set([
   'TypeError',
   'ReferenceError',

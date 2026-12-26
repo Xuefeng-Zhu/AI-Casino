@@ -1,4 +1,5 @@
 import type { DerbyProfile } from './liveStats';
+import type { DerbyPending } from './hedraDerby';
 import type { QuizAnswer } from './HedraQuiz';
 import { shuffled } from './arcadeRules';
 import type { Lang } from './lab';
@@ -28,6 +29,7 @@ export type DerbyRun = {
   guess?: number;
   derbyProfile?: DerbyProfile;
   hedra?: QuizAnswer[];
+  pending?: DerbyPending;
 };
 
 // Model indices stay fixed for scoring, form, odds and picks. Only presentation is permuted.

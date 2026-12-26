@@ -39,7 +39,24 @@ function setup(
 ) {
   const fetcher = vi.fn(async (url: URL | string | Request, init?: RequestInit) => {
     if (String(url) === 'https://api.hedra.com/v3/models') return Response.json({ data });
-    return post(JSON.parse(String(init?.body)).model);
+    const { model, stream } = JSON.parse(String(init?.body));
+    const result = post(model);
+    if (!stream || !result.ok) return result;
+    const { choices, usage } = await result.json();
+    const frames = [
+      {
+        model,
+        choices: choices.map(({ message, finish_reason }: { message: unknown; finish_reason: string }) => ({
+          index: 0,
+          delta: message,
+          finish_reason,
+        })),
+      },
+      ...(usage ? [{ model, choices: [], usage }] : []),
+    ];
+    return new Response(frames.map((x) => 'data: ' + JSON.stringify(x) + '\n\n').join('') + 'data: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
   });
   return { fetcher, provider: hedraProvider(planning, { key, dir, fetcher }, entrants) };
 }
@@ -149,13 +166,16 @@ it.each([
   await expect(provider.check([3])).rejects.toThrow('Invalid seat');
   let total = 0;
   for (const [i, m] of lineup.entries()) {
-    const max = m === glm ? 2048 : normal;
+    const max = m === glm ? (mode === true ? 8192 : 2048) : normal;
     const effort = !mode ? 'low' : m === glm ? 'minimal' : 'none';
     const schema = { type: 'object', required: ['move'] };
     expect((await provider.reply(i + 1, { ...turn, schema })).model).toBe(m.id);
     const body = String(fetcher.mock.calls[i + 1][1]?.body);
     const payload = JSON.parse(body);
     expect(payload).toMatchObject({ model: m.id, max_tokens: max, reasoning_effort: effort });
+    const streaming = mode === true && m === glm;
+    expect(payload.stream).toBe(streaming);
+    expect(payload.stream_options).toEqual(streaming ? { include_usage: true } : undefined);
     if (mode === 'table')
       expect(payload.response_format.json_schema).toMatchObject({ name: 'table_move', strict: true, schema });
     total += Math.ceil((Buffer.byteLength(body) + 1024) * m.input) + Math.ceil(max * m.output);
@@ -175,6 +195,7 @@ it('applies the same low reasoning and 2048-token reserve to every Derby model a
       model: m.id,
       reasoning_effort: 'low',
       max_tokens: 2048,
+      stream: false,
       response_format: { type: 'json_schema', json_schema: { strict: true, schema } },
     });
     total += Math.ceil((Buffer.byteLength(body) + 1024) * m.input) + Math.ceil(2048 * m.output);
@@ -196,6 +217,44 @@ it('never sends a selected GLM request with room only for the default short comp
   const { provider, fetcher } = setup('table', answer, rows, [glm]);
   const available = Math.ceil(1024 * glm.input) + Math.ceil(2048 * glm.output) - 1;
   writeFileSync(join(dir, '0.usd-micros'), 5_000_000 - available + '\n');
+  await expect(provider.check([1])).rejects.toThrow('budget');
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('reserves the full 8192 tokens for every GLM Heist plan and accepts replies beyond 2048', async () => {
+  const lineup = hedraModels.filter((m) => m.id.startsWith('glm-'));
+  const { provider, fetcher } = setup(
+    true,
+    (model) =>
+      Response.json({
+        model,
+        choices: [{ finish_reason: 'stop', message: { content: '{"route":[28],"cloak":0,"freeze":0}' } }],
+        usage: { prompt_tokens: 776, completion_tokens: 3500, completion_tokens_details: { reasoning_tokens: 3475 } },
+      }),
+    rows,
+    lineup,
+  );
+  await provider.check(lineup.map((_, i) => i + 1));
+  let total = 0;
+  for (const [i, m] of lineup.entries()) {
+    expect((await provider.reply(i + 1, turn)).tokens?.output).toBe(3500);
+    const body = String(fetcher.mock.calls[i + 1][1]?.body);
+    expect(JSON.parse(body)).toMatchObject({
+      model: m.id,
+      max_tokens: 8192,
+      reasoning_effort: 'minimal',
+      response_format: { json_schema: { name: 'vault_plan' } },
+    });
+    total += Math.ceil((Buffer.byteLength(body) + 1024) * m.input) + Math.ceil(8192 * m.output);
+    expect(hedraReserved(dir)).toBe(total);
+  }
+});
+
+it('blocks a GLM Heist plan before any request if only the old cap fits', async () => {
+  const glm = hedraModels.find((m) => m.id === 'glm-5.4')!;
+  const remaining = Math.ceil(1024 * glm.input) + Math.ceil(8192 * glm.output) - 1;
+  writeFileSync(join(dir, '0.usd-micros'), 5_000_000 - remaining + '\n');
+  const { provider, fetcher } = setup(true, answer, rows, [glm]);
   await expect(provider.check([1])).rejects.toThrow('budget');
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -318,4 +377,25 @@ it('coalesces only overlapping price reads and verifies every model again after 
   await expect(sources[0].reply(1, turn)).rejects.toThrow('pricing');
   await sources[0].check([1]);
   expect(fetcher).toHaveBeenCalledTimes(9);
+});
+
+it('skips GLM plans that exhaust their output on reasoning, without retrying or treating a blank response as a race answer', async () => {
+  const entrants = hedraModels.filter((m) => ['glm-5.4', 'glm-5.3-flash'].includes(m.id));
+  const empty = (model: string) =>
+    Response.json({
+      model,
+      choices: [{ finish_reason: model === 'glm-5.4' ? 'length' : 'stop', message: { content: null } }],
+      usage: { completion_tokens: 8192, completion_tokens_details: { reasoning_tokens: 8192 } },
+    });
+  const { provider, fetcher } = setup(true, empty, rows, entrants);
+  const log = blankLog(0, 0, true, 2);
+  expect(await compete(log, provider)).toBeUndefined();
+  expect(log.skipped).toEqual([
+    { seat: 0, reason: 'truncated' },
+    { seat: 1, reason: 'truncated' },
+  ]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const derby = setup('derby', empty, rows, entrants);
+  await derby.provider.check([1]);
+  await expect(derby.provider.reply(1, turn)).rejects.toThrow('Incomplete answer');
 });

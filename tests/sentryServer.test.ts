@@ -55,7 +55,7 @@ it('traces live work across retries without exposing payloads or creating poll s
     );
 
     await monitor.request('3'.repeat(32) + '-' + span + '-0', () =>
-      monitor.batch('undercover', 'reply', false, async () => monitor.report('undercover', 'timeout')),
+      monitor.batch('undercover', 'speak', false, async () => monitor.report('undercover', 'timeout')),
     );
 
     const blocked = monitor.provider('undercover', {
@@ -104,6 +104,21 @@ it('traces live work across retries without exposing payloads or creating poll s
     expect(poll().status).toBe('ready');
     expect(calls).toBe(4);
 
+    const truncated = hedra.provider(
+      'heist',
+      {
+        check: async () => {},
+        reply: async () => {
+          throw Error('Truncated');
+        },
+      },
+      models,
+    );
+    await hedra.request('4'.repeat(32) + '-' + span + '-0', () =>
+      hedra.batch('heist', 'plan', false, async () => {
+        await expect(truncated.reply(1, { system: secret, data: {} })).rejects.toThrow('Truncated');
+      }),
+    );
     await telemetry.flush();
     const serialized = JSON.stringify(out);
     for (const raw of [
@@ -127,14 +142,20 @@ it('traces live work across retries without exposing payloads or creating poll s
       }
     expect(events.map((e) => e.tags?.issue).sort()).toEqual([
       'budget',
+      'output_limit',
       'pricing',
       'rate_limit',
       'rate_limit',
       'response',
       'timeout',
     ]);
+    expect(events.find((e) => e.tags?.issue === 'output_limit')?.tags).toMatchObject({
+      action: 'plan',
+      model: models[0].id,
+      game: 'heist',
+    });
     expect(events.find((e) => e.tags?.issue === 'response')?.tags?.action).toBe('topics');
-    expect(events.find((e) => e.tags?.issue === 'timeout')?.tags?.action).toBe('reply');
+    expect(events.find((e) => e.tags?.issue === 'timeout')?.tags?.action).toBe('speak');
     expect(spans.some((s) => s.trace_id === '3'.repeat(32))).toBe(false);
     expect(events[0]?.contexts?.trace?.trace_id).toBe(parent);
     expect(spans.filter((s) => s.name === 'undercover.vote')).toMatchObject([

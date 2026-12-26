@@ -2,6 +2,7 @@ import { HallLink } from './HallLink';
 import { recordLiveMatch } from './liveStats';
 import { ClubUnavailable } from './ClubUnavailable';
 import { IdentityBar, IdentityReveal } from './identity';
+import { roles } from './identityRules';
 import { pokerResults, usePokerSeats } from './pokerSeats';
 import { useState, useRef, useEffect } from 'react';
 import type { Lang } from './lab';
@@ -114,7 +115,7 @@ export function ClubTable({
   // Never restore authorization to spend from storage. A resumed hand needs a fresh click.
   const [confirmed, confirm] = useState(false);
   const [failure, fail] = useState<Error>();
-  const { chips, settlePoker, refill, history } = usePurse();
+  const { chips, settlePoker, settleEliminatedPick, refill, history } = usePurse();
   const help = useRef<HTMLDialogElement>(null),
     review = useRef<HTMLDialogElement>(null);
   const receipt = run.receipt ?? history.find((t) => t.id === run.id);
@@ -138,7 +139,7 @@ export function ClubTable({
   const stake =
     receipt?.stake ??
     (paid && watch && started ? run.stake : Math.min(run.stake, chips >= 50 ? 50 : chips >= 20 ? 20 : 10));
-  const unsettled = watch && paid && done && !receipt && chips < stake;
+  const unsettled = watch && paid && !receipt && chips < stake;
   const actor = g?.actor ?? -1;
   const last = g?.log.at(-1);
   const moves = g ? options(g) : [];
@@ -149,6 +150,13 @@ export function ClubTable({
       ? pokerResults(watch, profiles, clubEntrants(run), g.winners)
       : undefined;
   const picked = run.pick;
+  const eliminated = watch && paid && !!g && !done && picked !== undefined && !g.active.includes(picked);
+  const lostLabel = eliminated
+    ? mask.blind
+      ? roles[mask.assignment.roles[profiles[picked]]]
+      : { en: names[picked], zh: names[picked] }
+    : undefined;
+  const exitLabel = eliminated ? t('Stop watching', '停止观战') : t('Cancel hand', '取消本局');
   const category = (cards: string[]) =>
     (zh
       ? ['散牌', '对子', '顺子', '金花', '同花顺', '豹子']
@@ -183,17 +191,26 @@ export function ClubTable({
     } catch {}
   }, [storage, run]);
   useEffect(() => {
-    if (run.receipt || !run.game?.winners.length || unsettled) return;
+    const { game, pick, stake, id } = run;
+    if (!game || run.receipt || unsettled) return;
+    if (lostLabel && pick !== undefined) {
+      const loss = receipt ?? settleEliminatedPick(id, game, pick, stake, lostLabel);
+      if (loss) setRun({ ...run, receipt: loss });
+      return;
+    }
+    if (!game.winners.length) return;
     const settled =
       receipt ??
-      settlePoker(run.id, names, profit(run.game), watch ? run.stake : run.game.limit, watch ? run.pick : undefined, {
+      settlePoker(id, names, profit(game), watch ? stake : game.limit, watch ? pick : undefined, {
         kind,
-        winners: run.game.winners,
+        winners: game.winners,
       });
-    if (!settled) return;
-    if (results) recordLiveMatch({ id: run.id, game: kind, mode: watch ? 'pick' : 'play', results });
-    setRun({ ...run, receipt: settled });
-  }, [receipt, run, watch, kind, settlePoker, names, unsettled, results]);
+    if (settled) setRun({ ...run, receipt: settled });
+  }, [run, receipt, unsettled, lostLabel, settleEliminatedPick, settlePoker, names, watch, kind]);
+  // A lost pick settles the wallet, but the Hall needs the actual final standings.
+  useEffect(() => {
+    if (done && receipt && results) recordLiveMatch({ id: run.id, game: kind, mode: watch ? 'pick' : 'play', results });
+  }, [done, receipt, results, run.id, kind, watch]);
   useEffect(() => {
     if (paid || watch || !g || done || g.pause || actor === 0) return;
     const timer = setTimeout(
@@ -328,7 +345,7 @@ export function ClubTable({
       (g?.winners.includes(i) ? 'won' : '');
     const body = (
       <>
-        {(watch || i !== 0) && (
+        {!picking && (watch || i !== 0) && (
           <SeatHint
             lang={lang}
             name={name(i)}
@@ -518,7 +535,13 @@ export function ClubTable({
           {done && !dice && g && (
             <small>{g.winners.map((i) => name(i) + ' · ' + category(g.hands[i])).join(' / ')}</small>
           )}
-          {watch && started && <small>{t('Your pick · ', '你押了 ') + name(picked!) + ' · ' + stake}</small>}
+          {watch && started && (
+            <small>
+              {eliminated && receipt
+                ? name(picked!) + t(' out · Settled ', ' 已出局 · 已结算 ') + sign(receipt.delta)
+                : t('Your pick · ', '你押了 ') + name(picked!) + ' · ' + stake}
+            </small>
+          )}
         </div>
         {!watch && seat(0)}
         {done && <IdentityReveal mask={mask} />}
@@ -547,14 +570,14 @@ export function ClubTable({
                 </button>
               )}
               <button className="bj-review" onClick={next}>
-                {t('Cancel hand', '取消本局')}
+                {exitLabel}
               </button>
             </>
           ) : paid && (modelTurn || (watch && g?.pause)) ? (
             <>
               <span>{g?.pause ? t('Rerolling', '准备重摇') : t('Waiting for ', '等待 ') + name(actor)} …</span>
               <button className="bj-review" onClick={next}>
-                {t('Cancel hand', '取消本局')}
+                {exitLabel}
               </button>
             </>
           ) : (!g || picking) && chips < 10 ? (
@@ -693,16 +716,17 @@ export function ClubTable({
         <p>
           {paid
             ? t(
-                `${opponents.length} Hedra models play live. Each model action and retry spends prepaid API credit. Cancelling an unfinished hand does not settle chips. Sent calls can still incur costs.`,
-                `${opponents.length} 位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消未完对局不结算筹码，已发出的请求仍可能计费。`,
+                `${opponents.length} Hedra models play live. Each model action and retry spends prepaid API credit. Calls already sent may still be billed after cancellation.`,
+                `${opponents.length} 位 Hedra 模型实时决策。每次 AI 行动和重试都会消耗 API 预付额度。取消后已发出的请求仍可能计费。`,
               )
             : t('Three local bots. Hover or tap a seat for details.', '对手为三位本地 AI。悬停或点按座位查看解读。')}
         </p>
+        {paid && !watch && <p>{t('Cancelling an unfinished hand costs no chips.', '取消未完对局不扣筹码。')}</p>}
         {paid && watch && (
           <p>
             {t(
-              `A sole winner pays ${multiple} to 1. Shared wins refund your stake. A miss loses the stake.`,
-              `押中独赢净赚 ${multiple} 倍，押中并列退注，否则扣除下注。`,
+              `A sole winner pays ${multiple} to 1. Shared wins refund your stake. If your pick is eliminated, you lose your stake immediately. Cancel before elimination to keep it.`,
+              `押中独赢净赚 ${multiple} 倍，押中并列退注。所押选手出局时立即扣除下注，出局前取消不扣筹码。`,
             )}
           </p>
         )}

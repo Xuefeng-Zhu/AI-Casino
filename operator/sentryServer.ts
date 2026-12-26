@@ -12,22 +12,32 @@ export type Action = Exclude<SpyAction['kind'], 'next'> | 'topics' | 'plan';
 export type Batch = <T>(game: Table, action: Action, retry: boolean, work: () => Promise<T>) => Promise<T>;
 export const untracked: Batch = (_game, _action, _retry, work) => work();
 
-const issues = ['budget', 'ledger', 'pricing', 'rate_limit', 'timeout', 'provider', 'response', 'offline'] as const;
+const issues = [
+  'budget',
+  'ledger',
+  'pricing',
+  'rate_limit',
+  'timeout',
+  'provider',
+  'response',
+  'output_limit',
+  'offline',
+] as const;
 type Issue = (typeof issues)[number];
 const rosters = { hedra: hedraModels };
 export type Gateway = keyof typeof rosters;
 function knownModel(gateway: Gateway, model: unknown) {
   return rosters[gateway].some((entry) => model === entry.id);
 }
-const actions = new Set(['topics', 'speak', 'ask', 'debate', 'reply', 'vote', 'plan']);
+const actions = new Set(['topics', 'speak', 'ask', 'vote', 'plan']);
 const games = new Set(['undercover', 'heist']);
 const ops = new Set(['gen_ai.invoke_agent', 'gen_ai.chat', 'casino.pricing']);
 
 function problem(error: unknown): Issue {
   if (error && typeof error === 'object' && 'retrySeconds' in error) return 'rate_limit';
   if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) return 'timeout';
-  if (error instanceof Error && ['Incomplete answer', 'Truncated', 'Unverified model'].includes(error.message))
-    return 'response';
+  if (error instanceof Error && error.message === 'Truncated') return 'output_limit';
+  if (error instanceof Error && ['Incomplete answer', 'Unverified model'].includes(error.message)) return 'response';
   return 'provider';
 }
 

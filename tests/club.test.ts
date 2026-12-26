@@ -72,6 +72,38 @@ for (const kind of ['dice', 'flower'] as const) {
       expect(Math.max(...g.paid)).toBeLessThanOrEqual(g.limit);
     }
   });
+  it(kind + ' settles an eliminated pick once, even after a reload and eventual showdown', () => {
+    let saved = '';
+    const bank = () =>
+      createPurse(() => ({
+        getItem: () => saved,
+        setItem: (_, value) => {
+          saved = value;
+        },
+      }));
+    const { id } = nextMatch(kind);
+    const alias = { en: 'Owl', zh: '夜枭' };
+    const start = createClub(kind, 3, 123);
+    const game = kind === 'dice' ? apply(apply(start, 'bid:15:6'), 'challenge') : apply(start, 'fold');
+    expect(game.active).toEqual([1, 2]);
+    expect(game.winners).toEqual([]);
+    expect(bank().settleEliminatedPick(id, start, 0, 50, alias)).toBeNull();
+    expect(bank().settleEliminatedPick(id, game, 1, 50, alias)).toBeNull();
+    expect(bank().settleEliminatedPick(id, game, 0, 100, alias)).toBeNull();
+    expect(bank().get()).toMatchObject({ chips: 1000, history: [] });
+    const ticket = bank().settleEliminatedPick(id, game, 0, 50, alias);
+    expect(ticket).toMatchObject({
+      id,
+      delta: -50,
+      hand: { mode: picksByGame[kind], left: { zh: '押 夜枭' }, right: { en: 'Eliminated' } },
+    });
+    expect(bank().settleEliminatedPick(id, game, 0, 50, alias)).toEqual(ticket);
+    const final = kind === 'dice' ? apply(apply(apply(game, 'roll'), 'bid:10:6'), 'challenge') : apply(game, 'fold');
+    expect(final.winners).toHaveLength(1);
+    expect(bank().settleEliminatedPick('another', final, 0, 50, alias)).toBeNull();
+    expect(bank().settlePoker(id, ['A', 'B', 'C'], profit(final), 50, 0, { kind, winners: final.winners })).toEqual(ticket);
+    expect(bank().get()).toEqual({ chips: 950, history: [ticket] });
+  });
   it(kind + ' restores the original champion and ticket only once', () => {
     let saved = '';
     const bank = () =>

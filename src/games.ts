@@ -1,3 +1,5 @@
+import type { Text } from './lab';
+
 export const games = {
   heist: { en: 'Casino Heist', zh: '赌场大劫案' },
   blackjack: { en: 'Blackjack', zh: '21 点' },
@@ -28,6 +30,16 @@ export function parseGame(id: string) {
   if (mode === undefined) return { page: 'choose' as const, game };
   if (mode === 'play' || mode === 'champ')
     return { page: 'table' as const, mode: mode === 'champ' ? picksByGame[game] : game };
+}
+
+export const heistSources = {
+  hedra: { en: 'Hedra Paid', zh: 'Hedra 付费' },
+  sandbox: { en: 'Hedra Sandbox · BYOK', zh: 'Hedra 沙箱 · 自备密钥' },
+  local: { en: 'Local', zh: '本地' },
+};
+
+export function heistPick(source: Text, crew: string): Text {
+  return { en: source.en + ' · ' + crew, zh: source.zh + ' · ' + crew };
 }
 
 export const specials = { derby: { en: 'AI Derby', zh: 'AI 赛马' }, undercover: { en: 'Undercover', zh: '谁是卧底' } };

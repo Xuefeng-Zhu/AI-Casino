@@ -18,24 +18,32 @@ export async function runQuiz(
   const { tasks, done, tools } = job;
   signal.throwIfAborted();
   let stopped = false;
+  // A rejected checkpoint must not leave a bad answer in the paid retry queue.
+  function publish<T>(map: Map<number, T>, index: number, value: T) {
+    map.set(index, value);
+    try {
+      progress(done.size + tools.size);
+    } catch (error) {
+      map.delete(index);
+      throw error;
+    }
+  }
   async function solve(index: number) {
     const { id, seat, lookup, side, modelId } = tasks[index];
     if (done.has(index)) return;
     if (lookup && !tools.has(index)) {
       const choice = await ask(game, seat, { id }, signal, modelId);
-      tools.set(index, choice);
-      progress(done.size + tools.size);
+      publish(tools, index, choice);
     }
     signal.throwIfAborted();
     if (stopped) return;
     const tool = tools.get(index);
     if (game === 'derby' && tool?.status === 'limit') {
-      done.set(index, { ...tool, id, seat });
+      publish(done, index, { ...tool, id, seat });
     } else {
       const answer = await ask(game, seat, { id, side, lookup: tool?.move }, signal, modelId);
-      done.set(index, { ...answer, ms: answer.ms + (tool?.ms ?? 0), id, seat });
+      publish(done, index, { ...answer, ms: answer.ms + (tool?.ms ?? 0), id, seat });
     }
-    progress(done.size + tools.size);
   }
   if (game === 'derby') {
     // Keep model/leg indices fixed even when replies finish out of order.
@@ -119,7 +127,7 @@ export function quizWindow(ask: typeof requestMove) {
     };
 }
 const queuedAsk = quizWindow(requestMove);
-type Pending = QuizJob & { finish: (results: QuizAnswer[]) => void };
+type Pending = QuizJob & { finish: (results: QuizAnswer[]) => void; checkpoint?: (state: QuizJob) => void };
 export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
   const [job, setJob] = useState<Pending>();
   const [progress, update] = useState(0);
@@ -149,7 +157,10 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
         batch,
         controller.signal,
         (n) => {
-          if (!controller.signal.aborted) update(n);
+          if (!controller.signal.aborted) {
+            batch.checkpoint?.(batch);
+            update(n);
+          }
         },
         queuedAsk((n) => {
           if (!controller.signal.aborted) countdown(n);
@@ -164,9 +175,11 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
       if (active.current === controller) active.current = null;
     }
   }
-  function begin(tasks: QuizTask[], finish: Pending['finish']) {
+  function begin(source: QuizTask[] | QuizJob, finish: Pending['finish'], checkpoint?: Pending['checkpoint']) {
     if (job || active.current) return;
-    const pending = { tasks, finish, done: new Map(), tools: new Map() };
+    const state = Array.isArray(source) ? { tasks: source, done: new Map(), tools: new Map() } : source;
+    const pending = { ...state, finish, checkpoint };
+    update(pending.done.size + pending.tools.size);
     setJob(pending);
     void execute(pending);
   }
@@ -189,5 +202,5 @@ export function useQuiz(game: 'derby' | 'arena', zh: boolean) {
       <button onClick={cancel}>{zh ? '取消 · 不扣筹码' : 'Cancel · No chips'}</button>
     </div>
   );
-  return { begin, panel, busy: !!job };
+  return { begin, panel, busy: !!job, wait, error, cancel, retry: () => job && execute(job) };
 }

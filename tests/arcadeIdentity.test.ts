@@ -184,43 +184,44 @@ it('shows only completed ballot reasons, keeping each vote anonymous until the r
   }
 });
 
-it('keeps roles hidden and lets blind players challenge a speaker or hear the table', () => {
+it('allows a direct vote after clues without exposing roles or reviving a saved discussion', () => {
   const raw = startSpy(0, 0, 0, 4);
   const state: SpyView = {
     ...raw,
     provider: 'hedra',
-    id: 'debate',
-    revision: 2,
+    id: 'direct-vote',
+    revision: 1,
     spy: -1,
     phase: 'vote',
     mine: word(raw, 0).name,
     names: lineup.slice(0, 3),
-    receipts: [{ round: 1, seat: 1, kind: 'debate', ms: 101, model: 'glm-5.3-flash' }],
-    debate: [{ round: 1, seat: 1, target: 0, text: 'Kimi Pro mentioned a tail, what about you?' }],
+    receipts: [{ round: 1, seat: 1, kind: 'speak', ms: 101, model: 'glm-5.3-flash' }],
   };
   for (const lang of ['zh', 'en'] as const) {
     expect(render('undercover', undefined, lang)).not.toMatch(/>平民<|>卧底<|>Citizen<|>Spy</);
-    const html = render('undercover', { draw: 'hidden', state }, lang);
-    expect(html).toContain(lang === 'zh' ? '自由辩论' : 'Open debate');
-    expect(html).toContain(lang === 'zh' ? '听他们辩一轮' : 'Let them debate');
-    expect(html).toContain('mentioned a tail');
-    expect(html).not.toMatch(models);
-    expect(html.split('class="ac-secret"')[1].split('</div>')[0]).not.toMatch(/平民|卧底|Citizen|Spy/);
-    const local = render('undercover', { draw: 'local', state: raw }, lang);
+    const retired = {
+      draw: 'hidden',
+      pending: { kind: 'reply', seat: 0, text: 'old message' },
+      budgetBlocked: true,
+      state: {
+        ...state,
+        receipts: [...state.receipts, { round: 1, seat: 1, kind: 'debate', ms: 100, model: 'glm-5.3-flash' }],
+        debate: [{ round: 1, seat: 1, target: 0, text: 'old message' }],
+      },
+    };
+    for (const saved of [{ draw: 'hidden', state }, retired]) {
+      const html = render('undercover', saved, lang);
+      expect(html).toContain(lang === 'zh' ? '点选一名嫌疑人' : 'Pick a suspect');
+      expect(html).toContain(lang === 'zh' ? '投票' : 'Vote');
+      expect(html).toContain(lang === 'zh' ? '实时记录 · 1' : 'activity · 1');
+      expect(html).not.toMatch(/<input|辩论|debate|old message|追问|Ask for more|继续这步|Resume action/i);
+      expect(html).not.toMatch(models);
+      expect(html.split('class="ac-secret"')[1].split('</div>')[0]).not.toMatch(/平民|卧底|Citizen|Spy/);
+    }
+    const local = render('undercover', { draw: 'local', state: { ...raw, phase: 'vote' } }, lang);
+    expect(local).toContain(lang === 'zh' ? '追问一次' : 'Ask for more');
     expect(local.split('class="ac-secret"')[1].split('</div>')[0]).not.toMatch(/平民|卧底|Citizen|Spy/);
   }
-  const replies = Array.from({ length: 3 }, (_, i) => ({ round: 1, seat: 0, target: null, text: 'Reply ' + i }));
-  const closed = render('undercover', {
-    draw: 'hidden',
-    state: { ...state, debate: [...state.debate!, ...replies], listenedRound: 1 },
-  });
-  expect(closed).not.toContain('Let them debate');
-  expect(closed).not.toContain('Debate message');
-  expect(closed).toContain('No messages left');
-  expect(closed).toContain('Reply 2');
-  const counted = render('undercover', { draw: 'hidden', state: { ...state, phase: 'count', out: 1 } });
-  expect(counted).toContain('Review round 1 debate');
-  expect(counted).not.toMatch(models);
 });
 
 it('ignores retired or mismatched sessions without ever billing a new batch', () => {
@@ -240,4 +241,22 @@ it('ignores retired or mismatched sessions without ever billing a new batch', ()
   });
   expect(screen).toContain('Deal words');
   expect(screen).not.toContain('Old seat');
+});
+
+it('preserves blind aliases, hides skipped pieces and shows the refund on reload', () => {
+  const log = {
+    ...testLog,
+    lanes: [testLog.lanes[0], [], testLog.lanes[2]],
+    skipped: [{ seat: 1, reason: 'truncated' }],
+  };
+  const race = { run: begin(0), pick: 1, draw: 'blind', paths: [], pos: 5, source: 'hedra', log };
+  for (const lang of ['en', 'zh'] as const) {
+    const page = render('heistRace', race, lang);
+    expect(page).not.toMatch(models);
+    expect(page).toContain(lang === 'zh' ? '已跳过' : 'Skipped');
+    expect(page).toContain(lang === 'zh' ? '退回筹码' : 'Stake refunded');
+    expect(page.match(/class="vh-cell"/g)).toHaveLength(2);
+    expect(page.match(/class="vh-crew/g)).toHaveLength(3);
+    expect(page).not.toContain('vh-planning');
+  }
 });

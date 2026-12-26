@@ -206,7 +206,11 @@ export function Fan({
 export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => void }) {
   const { chips, history, settleDuel, refill } = usePurse();
   const [round, setRound] = useState(load);
-  const [live, setLive] = useState(() => (round ? !!round.hedra : hedraEnabled));
+  const [seatPrefs, setSeatPrefs] = useState<Seating>(() =>
+    round ? { rival: round.rival, same: round.same } : preferences(),
+  );
+  // In-progress hands keep their original provider. A saved local seat stays local after settlement.
+  const live = round ? !!round.hedra : hedraEnabled && seatPrefs.rival !== -1;
   const [entrants, setEntrants] = useLineup('blackjack', 3, undefined, 1);
   const pool = round?.hedra ? blackjackRoster(round.hedra.ids) : entrants;
   const roster = pool.map((m) => m.short);
@@ -219,9 +223,6 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     pick: multi ? null : round?.rival,
     assignment: round?.assignment,
   });
-  const [seatPrefs, setSeatPrefs] = useState<Seating>(() =>
-    round ? { rival: round.rival, same: round.same } : preferences(),
-  );
   const [step, setStep] = useState(0);
   const [wanted, setWanted] = useState(20);
   const rules = useRef<HTMLDialogElement>(null);
@@ -274,10 +275,7 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
     if (request.busy || (round && !over)) return;
     request.clear();
     pending.current = null;
-    if (over) {
-      setLayout(freshLayout());
-      if (!hedraEnabled) setLive(false);
-    }
+    if (over) setLayout(freshLayout());
     const next = { ...seatPrefs, ...change };
     setRound(null);
     setStep(0);
@@ -556,8 +554,7 @@ export function BlackjackTable({ lang, toggle }: { lang: Lang; toggle: () => voi
               <button
                 type="button"
                 onClick={() => {
-                  setLive(!live);
-                  changeSeat({});
+                  changeSeat({ rival: live ? -1 : 0 });
                   setLayout(freshLayout());
                 }}
               >

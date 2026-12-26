@@ -6,11 +6,7 @@ export type LiveProvider = 'hedra';
 export type SpyAction =
   | { kind: 'speak'; clue: string }
   | { kind: 'ask' | 'vote'; seat: number }
-  | { kind: 'debate' }
-  | { kind: 'reply'; seat: number; text: string }
   | { kind: 'next' };
-export const repliesPerRound = 3;
-export type DebateLine = { round: number; seat: number; target: number | null; text: string };
 export type EventStamp = {
   seat: number;
   model: string;
@@ -30,8 +26,6 @@ export type SpyView = Omit<Spy, 'order' | 'pair' | 'side'> & {
   names: string[];
   receipts: EventStamp[];
   ballots?: Ballot[];
-  debate?: DebateLine[];
-  listenedRound?: number;
 };
 export type SpyCommand =
   { kind: 'start'; lang: Lang; quick?: boolean } | { kind: 'act'; id: string; revision: number; action: SpyAction };
@@ -52,6 +46,5 @@ export type SpyProblem =
   | 'model'
   | 'limited'
   | 'topic'
-  | 'invalidClue'
-  | 'invalidMessage';
+  | 'invalidClue';
 export type SpyError = { error: SpyProblem; seats?: string[]; retryAt?: number };

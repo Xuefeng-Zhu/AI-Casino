@@ -1,9 +1,14 @@
+import { raceDelta } from './raceRules';
 import type { HedraGuardIssue } from './hedraRoster';
 import { begin, step, moves, type Run, type Power } from './heist';
 export const maxPlans = 3;
 export type Plan = { route: number[]; cloak: number; freeze: number };
 export type Receipt = { plan: Plan; model: string; ms: number };
-export type RaceLog = { level: number; clock: number; alert: boolean; lanes: Receipt[][] };
+export const skipReasons = ['timeout', 'truncated', 'invalid', 'http', 'unavailable'] as const;
+export type SkippedLane = { seat: number; reason: (typeof skipReasons)[number] };
+// Original seat indexes never change, including on a resumed blind race.
+// Skipped lanes keep any receipts they already submitted for audit purposes.
+export type RaceLog = { level: number; clock: number; alert: boolean; lanes: Receipt[][]; skipped?: SkippedLane[] };
 export type HeistReply =
   | { status: 'ready'; log: RaceLog }
   | {
@@ -12,6 +17,7 @@ export type HeistReply =
       done: boolean[];
       issue?: 'rate' | HedraGuardIssue | 'model' | 'expired' | 'busy' | 'offline';
       failed?: number[];
+      skipped?: SkippedLane[];
       retryAt?: number;
     };
 export type HeistCommand = {
@@ -29,6 +35,9 @@ export function parsePlan(text: string): Plan {
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/, ''),
   );
+  return validatePlan(data);
+}
+export function validatePlan(data: Plan) {
   const { route, cloak, freeze } = data;
   if (
     !Array.isArray(route) ||
@@ -72,11 +81,36 @@ export function replay(level: number, clock: number, log: Receipt[], alert = fal
 export function finishHeist(paths: Run[][]) {
   const arrivals = paths.map((path) => {
     const r = path[path.length - 1];
-    return r.status === 'won' && r.jewel ? r.turn : Infinity;
+    return r?.status === 'won' && r.jewel ? r.turn : Infinity;
   });
   const first = Math.min(...arrivals);
   return arrivals.flatMap((n, i) => (isFinite(first) && n === first ? [i] : []));
 }
+// An empty path means a seat was explicitly skipped. A model that played
+// but never escaped still has a nonempty path and competes normally.
+export function racePaths(log: RaceLog) {
+  return log.lanes.map((lane, i) =>
+    log.skipped?.some((s) => s.seat === i) ? [] : replay(log.level, log.clock, lane, log.alert).path,
+  );
+}
+export function heistResult(paths: Run[][], pick: number, stake: number) {
+  const active = paths.flatMap((path, i) => (path.length ? [i] : []));
+  const count = active.length;
+  const voided = count < 2;
+  const winners = voided ? [] : finishHeist(paths);
+  const target = active.indexOf(pick);
+  const delta =
+    voided || target < 0
+      ? 0
+      : raceDelta(
+          winners.map((seat) => active.indexOf(seat)),
+          target,
+          stake,
+          count,
+        );
+  return { count, voided, winners, delta };
+}
+
 export function events(path: Run[], zh: boolean) {
   const notes: { turn: number; event: string }[] = [];
   for (let i = 1; i < path.length; i++) {

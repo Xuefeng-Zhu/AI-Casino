@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Lang, Text } from './lab';
 import type { ArcadeMode } from './games';
 import { usePurse, type DerbyGuess } from './parlor';
@@ -20,19 +20,29 @@ export function useGame<T extends { id: string; stake: number }>(props: Props) {
       return null;
     }
   });
+  const current = useRef(run);
   const [size, setSize] = useState(10);
   const stake = size > chips ? 10 : size;
   function update(next: T | null) {
+    current.current = next;
     try {
       if (next) sessionStorage.setItem(key, JSON.stringify(next));
       else sessionStorage.removeItem(key);
     } catch {}
     setRun(next);
   }
+  // The race clock and background replies can both update the saved hand
+  // before React renders. Merge against the latest write, never an old render.
+  function patch(id: string, fields: Partial<T>) {
+    const last = current.current;
+    if (last?.id === id) update({ ...last, ...fields });
+  }
   function start(data: Omit<T, 'id' | 'stake'>) {
     if (chips < stake) return;
     beep(440, 660, 880);
-    update({ ...data, id: mode + '-' + crypto.randomUUID(), stake } as T);
+    const next = { ...data, id: mode + '-' + crypto.randomUUID(), stake } as T;
+    update(next);
+    return next;
   }
   function finish(delta: number, left: Text, right: Text, guess?: DerbyGuess, count?: number) {
     if (!run) return null;
@@ -65,7 +75,7 @@ export function useGame<T extends { id: string; stake: number }>(props: Props) {
       </div>
     );
   }
-  return { run, update, start, finish, bet, zh, stake };
+  return { run, update, patch, start, finish, bet, zh, stake };
 }
 export function Outcome({
   zh,
@@ -94,21 +104,38 @@ export function Outcome({
     </div>
   );
 }
-export function useClock(active: boolean, delay: number, advance: () => void, zh: boolean) {
+export function useClock(
+  active: boolean,
+  delay: number,
+  advance: () => void,
+  zh: boolean,
+  stage?: { index: number; ready: boolean },
+) {
   const [paused, pause] = useState(false);
+  const tick = useEffectEvent(advance);
+  const ready = stage?.ready ?? true;
+  const cursor = stage?.index ?? advance;
+  const staged = stage !== undefined;
+  const since = useRef(0);
+  // A new answer or countdown must not restart an animation already playing.
+  useEffect(() => {
+    since.current = performance.now();
+  }, [cursor, active, paused]);
   useEffect(() => {
     if (!active) {
       if (paused) pause(false);
       return;
     }
-    if (paused) return;
-    const timer = setTimeout(advance, delay);
+    if (paused || !ready) return;
+    const remaining = staged ? Math.max(0, delay - (performance.now() - since.current)) : delay;
+    const timer = setTimeout(() => tick(), remaining);
     return () => clearTimeout(timer);
-  }, [advance, active, delay, paused]);
+  }, [cursor, active, delay, paused, ready, staged]);
   return (
     <div className="ac-row">
       <button onClick={() => pause(!paused)}>{paused ? (zh ? '继续' : 'Resume') : zh ? '暂停' : 'Pause'}</button>
       <button
+        disabled={!ready}
         onClick={() => {
           pause(true);
           advance();

@@ -6,8 +6,6 @@ import type { DrawTopic } from './spyTopics';
 import { shuffled } from '../src/arcadeRules';
 import {
   lineupFor,
-  repliesPerRound,
-  type DebateLine,
   type SpyView,
   type SpyCommand,
   type SpyAction,
@@ -16,7 +14,7 @@ import {
   type SpyError,
 } from '../src/spyProtocol';
 import type { Lang } from '../src/lab';
-import { promptFor, type PublicVote, readStatement, readClue, playerMessage, retryInstruction } from './spyTurns';
+import { promptFor, type PublicVote, readStatement, readClue, retryInstruction } from './spyTurns';
 export { promptFor };
 type Answer = { text: string; model: string; ms: number };
 export type Provider = {
@@ -47,9 +45,7 @@ type Table = {
   angles: string[];
   labels: number[];
   ballots: Ballot[];
-  debate: DebateLine[];
   previousVotes: PublicVote[];
-  listenedRound: number;
 };
 function publicView(t: Table, lineup: string[], gateway: Gateway): SpyView {
   const s = t.state;
@@ -72,22 +68,11 @@ function publicView(t: Table, lineup: string[], gateway: Gateway): SpyView {
     provider: gateway,
     receipts: t.receipts.slice(),
     ballots: t.ballots.slice(),
-    debate: t.debate.slice(),
-    listenedRound: t.listenedRound,
   };
 }
 
 function moveKey(a: Move) {
-  switch (a.kind) {
-    case 'speak':
-      return 'speak/' + a.clue;
-    case 'reply':
-      return 'reply/' + a.seat + '/' + a.text;
-    case 'debate':
-      return 'debate';
-    default:
-      return a.kind + '/' + a.seat;
-  }
+  return a.kind === 'speak' ? 'speak/' + a.clue : a.kind + '/' + a.seat;
 }
 export function createUndercoverTable(
   provider: Provider,
@@ -117,7 +102,6 @@ export function createUndercoverTable(
     seats: number[],
     turns: Map<number, Turn>,
     retry: boolean,
-    message?: DebateLine,
   ): Promise<PromiseSettledResult<Answer>[] | SpyError> {
     const waiting = limited(seats);
     if (waiting) return waiting;
@@ -137,9 +121,7 @@ export function createUndercoverTable(
         if (!turn) {
           const angle = t.angles[(i - 1 + 3 * (s.round - 1)) % t.angles.length];
           turn = makeTurn(s, i, kind, t.lang, angle, false, t.labels, random, {
-            discussion: message ? [...t.debate, message] : t.debate,
             previousVotes: t.previousVotes,
-            listen: kind === 'reply' && !message,
           });
           turns.set(i, turn);
         }
@@ -190,9 +172,7 @@ export function createUndercoverTable(
         // These are the only seat numbers the models ever see. The browser and provider keep their own stable IDs.
         labels: shuffled([...seats, seats.length + 1], random),
         ballots: [],
-        debate: [],
         previousVotes: [],
-        listenedRound: 0,
         draftTurns: new Map(),
         angles: shuffled(
           [
@@ -227,23 +207,7 @@ export function createUndercoverTable(
       t.at = time;
       return view(t);
     }
-    let message: DebateLine | undefined;
-    if (a?.kind === 'debate' || a?.kind === 'reply') {
-      const history = t.debate.filter((d) => d.round === s.round);
-      if (s.phase !== 'vote' || (a.kind === 'debate' ? history.length > 0 : !history.length))
-        return { error: 'invalid' };
-      if (a.kind === 'reply') {
-        if (!s.alive.includes(a.seat)) return { error: 'invalid' };
-        if (a.seat === 0 && a.text === '') {
-          if (t.listenedRound === s.round) return { error: 'invalid' };
-        } else {
-          if (history.filter((d) => d.seat === 0).length >= repliesPerRound) return { error: 'invalid' };
-          const text = playerMessage(s, a.text);
-          if (!text) return { error: 'invalidMessage' };
-          message = { round: s.round, seat: 0, target: a.seat === 0 ? null : a.seat, text };
-        }
-      }
-    } else if (a?.kind === 'speak') {
+    if (a?.kind === 'speak') {
       if (s.phase !== 'speak' || typeof a.clue !== 'string' || a.clue.length > 64 || !valid(s, a.clue))
         return { error: 'invalidClue' };
     } else if (a?.kind === 'ask' || a?.kind === 'vote') {
@@ -254,7 +218,7 @@ export function createUndercoverTable(
     t.busy = true;
     t.at = time;
     try {
-      const seats = a.kind === 'ask' || (a.kind === 'reply' && a.seat !== 0) ? [a.seat] : s.alive.filter(Boolean);
+      const seats = a.kind === 'ask' ? [a.seat] : s.alive.filter(Boolean);
       const p: Pending = t.pending ?? {
         action: a,
         done: new Map(),
@@ -264,7 +228,7 @@ export function createUndercoverTable(
       const missing = seats.filter((i) => !p.done.has(i));
       const batch =
         t.writing ??
-        trace('undercover', a.kind, p.attempt > 0, () => request(t, a.kind, missing, p.turns, p.attempt > 0, message));
+        trace('undercover', a.kind, p.attempt > 0, () => request(t, a.kind, missing, p.turns, p.attempt > 0));
       t.writing = undefined;
       const replies = await batch;
       if (!Array.isArray(replies)) return replies;
@@ -279,7 +243,7 @@ export function createUndercoverTable(
         const i = missing[n];
         const parsed = writing
           ? readClue(seen, result.value.text, t.lang)
-          : readStatement(seen, i, result.value.text, t.lang, t.labels, a.kind === 'vote');
+          : readStatement(seen, i, result.value.text, t.lang, t.labels);
         if (!parsed) {
           provider.invalidReply?.(i, a.kind);
           continue;
@@ -298,14 +262,6 @@ export function createUndercoverTable(
           t.previousVotes.push({ round: s.round, seat, target: votes[seat] });
         for (const seat of seats)
           t.ballots.push({ round: s.round, seat, target: votes[seat], reason: p.done.get(seat)!.text });
-      } else if (a.kind === 'debate' || a.kind === 'reply') {
-        // Public messages commit only when every requested response passes validation.
-        if (message) t.debate.push(message);
-        else if (a.kind === 'reply') t.listenedRound = s.round;
-        for (const seat of shuffled(seats, random)) {
-          const response = p.done.get(seat)!;
-          t.debate.push({ round: s.round, seat, target: response.target!, text: response.text });
-        }
       } else {
         if (a.kind === 'ask') seen.asked = a.seat;
         seen.phase = 'vote';

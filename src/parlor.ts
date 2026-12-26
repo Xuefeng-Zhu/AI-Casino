@@ -1,4 +1,6 @@
-import { arcadeTitle, isArcade, type ArcadeMode, games, clubModes, picksByGame, type ClubMode } from './games';
+import {
+  arcadeTitle, isArcade, type ArcadeMode, games, clubModes, picksByGame, type ClubMode, heistSources, heistPick,
+} from './games';
 import { validSize } from './hedraRoster';
 import { finishRace, raceDelta, type Race } from './raceRules';
 import { validDerbyDelta } from './derbyForm';
@@ -6,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { reportProblem } from './monitor';
 import { assess, challenges, demos } from './lab';
 import type { Sample, Text } from './lab';
+import type { Club } from './clubGame';
 
 export type Mode = 'trap' | 'showdown' | 'blind';
 export type TableMode = Mode | 'blackjack' | 'race' | 'holdem' | 'pokerRace' | ClubMode | ArcadeMode;
@@ -230,12 +233,29 @@ function isTicket(t: any): t is Ticket {
   );
 }
 
+// Older Heist tickets copied the active language into both fields. Restore only
+// known prefixes and leave the crew name and all settlement data untouched.
+function restoreHeistLabel(ticket: Ticket): Ticket {
+  const { hand } = ticket;
+  if (hand.mode !== 'heistRace' || hand.left.en !== hand.left.zh) return ticket;
+  const text = hand.left.en;
+  for (const source of Object.values(heistSources)) {
+    for (const prefix of [source.en + ' · ', source.zh + ' · ']) {
+      if (text.startsWith(prefix)) {
+        const left = heistPick(source, text.slice(prefix.length));
+        return { ...ticket, hand: { ...hand, left } };
+      }
+    }
+  }
+  return ticket;
+}
+
 function parsePurse(raw: string | null): Purse {
   try {
     const saved = JSON.parse(raw ?? '{}');
     return {
       chips: Number.isSafeInteger(saved?.chips) && saved.chips >= 0 ? saved.chips : START_CHIPS,
-      history: Array.isArray(saved?.history) ? saved.history.filter(isTicket).slice(0, MAX_HISTORY) : [],
+      history: Array.isArray(saved?.history) ? saved.history.filter(isTicket).slice(0, MAX_HISTORY).map(restoreHeistLabel) : [],
     };
   } catch {
     return { chips: START_CHIPS, history: [] };
@@ -340,7 +360,7 @@ export function createPurse(getDisk: () => Disk) {
         !(mode === 'derby'
           ? validDerbyDelta(stake, delta)
           : race
-            ? validSize(count) && [-stake, 0, (count - 1) * stake].includes(delta)
+            ? validSize(count, 0) && (count < 2 ? delta === 0 : [-stake, 0, (count - 1) * stake].includes(delta))
             : [-stake, stake].includes(delta)) ||
         !Number.isSafeInteger(latest.chips + net)
       )
@@ -367,6 +387,46 @@ export function createPurse(getDisk: () => Disk) {
       const ticket: Ticket = { id: key, hand, pick: 0, stake, delta: net, at: Date.now() };
       if (guess) ticket.derbyGuess = { ...guess };
       return commit(latest, ticket);
+    },
+    // The prediction can be lost before the table has a champion. Never invent a winner
+    // or expose a hidden model's name just to close the spectator's ticket.
+    settleEliminatedPick: (key: string, game: Club, seat: number, stake: number, label: Text): Ticket | null => {
+      const latest = read();
+      const prior = latest.history.find((t) => t.id === key);
+      if (prior) {
+        show(latest);
+        return prior;
+      }
+      if (
+        !key ||
+        !validSize(game.paid.length) ||
+        !Number.isInteger(seat) ||
+        seat < 0 ||
+        seat >= game.paid.length ||
+        ![10, 20, 50].includes(stake) ||
+        game.winners.length ||
+        game.active.includes(seat) ||
+        !game.log.some((entry) => entry.out === seat)
+      )
+        return null;
+      if (latest.chips < stake) {
+        show(latest);
+        return null;
+      }
+      const hand: Hand<ClubMode> = {
+        key,
+        mode: picksByGame[game.kind],
+        title: games[game.kind],
+        prompt: raceName,
+        question: raceName,
+        left: { en: 'Pick · ' + label.en, zh: '押 ' + label.zh },
+        right: { en: 'Eliminated', zh: '已出局' },
+        clue: label,
+        verdict: { en: 'Lost', zh: '输了' },
+        winner: 1,
+        sampleIds: [],
+      };
+      return commit(latest, { id: key, hand, pick: 0, stake, delta: -stake, at: Date.now() });
     },
     settlePoker: (
       key: string,
@@ -520,6 +580,7 @@ let shared: ReturnType<typeof createPurse> | undefined;
 export function usePurse(): Purse & {
   settle: ReturnType<typeof createPurse>['settle'];
   settleArcade: ReturnType<typeof createPurse>['settleArcade'];
+  settleEliminatedPick: ReturnType<typeof createPurse>['settleEliminatedPick'];
   settlePoker: ReturnType<typeof createPurse>['settlePoker'];
   settleRace: ReturnType<typeof createPurse>['settleRace'];
   settleDuel: ReturnType<typeof createPurse>['settleDuel'];
@@ -531,6 +592,7 @@ export function usePurse(): Purse & {
     ...purse,
     settle: store.settle,
     settleArcade: store.settleArcade,
+    settleEliminatedPick: store.settleEliminatedPick,
     settlePoker: store.settlePoker,
     settleRace: store.settleRace,
     settleDuel: store.settleDuel,

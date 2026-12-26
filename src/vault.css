@@ -936,3 +936,20 @@
 .vh-figure[data-size='4'][data-slot='3'] {
   left: 32%;
 }
+
+.vh .vh-crew.vh-absent {
+  color: #d9cde7;
+  border-color: #685576;
+  background: #231931;
+  cursor: default;
+}
+.vh-crew.vh-absent .vh-portrait { filter: grayscale(1); opacity: .65; }
+.vh-absent span:last-child { color: #f4ca89; }
+.vh .vh-adjusted {
+  margin: 0;
+  padding: 7px 10px;
+  background: #182d34;
+  color: #95f2dc;
+  border-left: 3px solid currentColor;
+  font-size: .94em;
+}

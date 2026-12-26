@@ -78,7 +78,7 @@ function clean(m: LiveMatch): LiveMatch | undefined {
   const min =
     game === 'trap' || (mode === 'play' && (game === 'blackjack' || game === 'holdem'))
       ? 1
-      : game === 'showdown' || game === 'blind' || game === 'holdem'
+      : game === 'showdown' || game === 'blind' || game === 'holdem' || (game === 'heist' && mode === 'pick')
         ? 2
         : 3;
   if (!validSize(n, min)) return;

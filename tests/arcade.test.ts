@@ -79,3 +79,44 @@ it('persists and settles arcade receipts once', () => {
   expect(p.get().chips).toBe(initial - 40);
   expect(() => p.settleArcade('bad', 'heist', 50, 100, text, text)).toThrow();
 });
+
+it('settles a reduced Heist field only at its active size and refunds uncontested races', () => {
+  const p = createPurse(() => ({ getItem: () => null, setItem: () => {} }));
+  const label = { en: 'Heist', zh: '大劫案' };
+  const settle = (count: number, delta: number) =>
+    p.settleArcade('heist-' + count + '-' + delta, 'heistRace', 10, delta, label, label, undefined, count);
+  for (const count of [0, 1]) {
+    expect(settle(count, 0)?.delta).toBe(0);
+    expect(() => settle(count, -10)).toThrow();
+    expect(() => settle(count, 10)).toThrow();
+  }
+  expect(settle(2, 10)?.delta).toBe(10);
+  expect(() => settle(2, 20)).toThrow();
+  expect(() => settle(-1, 0)).toThrow();
+});
+
+it.each([
+  ['Local', '本地'],
+  ['Hedra Paid', 'Hedra 付费'],
+])('restores both languages for legacy %s heist picks without replaying the bet', (en, zh) => {
+  for (const prefix of [en, zh]) {
+    let saved = '';
+    const bank = () => createPurse(() => ({
+      getItem: () => saved || null,
+      setItem: (_, value) => { saved = value; },
+    }));
+    const name = 'Crew · 7';
+    const pick = { en: prefix + ' · ' + name, zh: prefix + ' · ' + name };
+    const result = { en: 'Top Atlas', zh: '冠军 Atlas' };
+    const original = bank().settleArcade('legacy', 'heistRace', 10, -10, pick, result)!;
+    const before = saved;
+    const restored = bank();
+    const left = { en: en + ' · ' + name, zh: zh + ' · ' + name };
+    expect(restored.get()).toEqual({
+      chips: 990,
+      history: [{ ...original, hand: { ...original.hand, left } }],
+    });
+    expect(restored.settleArcade('legacy', 'heistRace', 10, -10, pick, result)?.hand.left).toEqual(left);
+    expect(saved).toBe(before);
+  }
+});

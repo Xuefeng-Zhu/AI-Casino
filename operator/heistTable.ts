@@ -17,7 +17,7 @@ export function createHeistTable(provider: Runner, now = Date.now, batch: Batch 
         if (failure?.retryAt) limitedUntil = Math.max(limitedUntil, failure.retryAt);
       })
       .catch(() => {
-        job.failure = { issue: 'model', failed: job.log.lanes.map((_, i) => i) };
+        job.failure = { issue: 'offline', failed: job.log.lanes.map((_, i) => i) };
       })
       .finally(() => {
         job.running = false;
@@ -49,6 +49,10 @@ export function createHeistTable(provider: Runner, now = Date.now, batch: Batch 
       jobs.set(cmd.id, job);
     }
     job.at = time;
+    // A reload may poll a job initially rejected as busy. It cannot buy a retry.
+    if (!job.attempts && cmd.kind === 'poll') return error('busy');
+    const { log } = job;
+    const completed = () => log.lanes.map((lane) => replay(log.level, log.clock, lane, log.alert).done);
     if (!job.running && (!job.attempts || (cmd.kind === 'retry' && job.failure))) {
       if (time < limitedUntil)
         return {
@@ -56,17 +60,19 @@ export function createHeistTable(provider: Runner, now = Date.now, batch: Batch 
           issue: 'rate',
           retryAt: limitedUntil,
           counts: job.log.lanes.map((x) => x.length),
-          done: [],
+          done: completed(),
+          ...(job.log.skipped?.length && { skipped: job.log.skipped }),
         };
       if ([...jobs.values()].some((t) => t.running)) return error('busy');
       plan(job);
     }
-    const { log, running, failure } = job;
+    const { running, failure } = job;
     if (!running && !failure) return { status: 'ready', log };
     return {
       status: running ? 'running' : 'failed',
       counts: log.lanes.map((l) => l.length),
-      done: log.lanes.map((l) => replay(log.level, log.clock, l, log.alert).done),
+      done: completed(),
+      ...(log.skipped?.length && { skipped: log.skipped }),
       ...failure,
     };
   };

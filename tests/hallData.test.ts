@@ -209,3 +209,13 @@ it('credits every member of a six-model lineup on every live table and rejects s
   );
   expect(records.get(ids[5])).toHaveLength(liveGames.length);
 });
+
+it('counts a two-model Heist race after skips but excludes void races and short sandbox runs', () => {
+  const data = disk();
+  const match: LiveMatch = { game: 'heist', mode: 'pick', id: 'reduced-race', results: trio.slice(0, 2) };
+  expect(recordLiveMatch({ ...match, results: trio.slice(0, 1) })).toBe(false);
+  expect(recordLiveMatch({ ...match, mode: 'sandbox' })).toBe(false);
+  expect(recordLiveMatch(match)).toBe(true);
+  expect(data.size).toBe(1);
+  expect(JSON.parse([...data.values()][0])).toEqual(match);
+});

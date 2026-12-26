@@ -13,11 +13,12 @@ import { reportProblem, tableFetch } from './monitor';
 import { flaskIcon, Portrait } from './CasinoArt';
 import { openReview } from './clueReview';
 import './arcade.css';
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useMemo } from 'react';
 import { colors, label, useGame, useClock, Outcome, type Props, type TableProps } from './arcadeKit';
 import Derby from './DerbyTable';
 import { useIdentity, IdentityBar, IdentityReveal, type Identity } from './identity';
-import { arcadeTitle } from './games';
+import { arcadeTitle, heistPick, heistSources } from './games';
+import type { Text } from './lab';
 import { usePurse } from './parlor';
 import { beep } from './tableFx';
 import { raceDelta } from './raceRules';
@@ -59,8 +60,16 @@ import { Piece, mapNames } from './VaultPieces';
 import { EvolutionButton } from './HeistEvolution';
 const goals = ['key', 'gem', 'exit'] as const;
 const powers = ['cloak', 'freeze'] as const;
-import { recordUndercover, recordRace, verifiedRace } from './arcadeStats';
-import { events, finishHeist, replay, type RaceLog, type HeistReply, type HeistCommand } from './heistRace';
+import { recordUndercover, recordRace, verifiedHeistReply, verifiedRace } from './arcadeStats';
+import {
+  events,
+  racePaths,
+  heistResult,
+  type SkippedLane,
+  type RaceLog,
+  type HeistReply,
+  type HeistCommand,
+} from './heistRace';
 import { patrols } from './heist';
 
 import { guardMessages, hedraEnabled } from './hedraGames';
@@ -77,7 +86,7 @@ function paidNotice(zh: boolean) {
   return zh ? '本局和重试会消耗 Hedra API 预付余额。' : 'Games and retries use prepaid Hedra API credit.';
 }
 
-type Source = 'hedra' | 'local' | 'sandbox';
+type Source = keyof typeof heistSources;
 const vaultSources: Source[] = hedraEnabled ? ['hedra', 'sandbox', 'local'] : ['local', 'sandbox'];
 type VaultRun = {
   assignment?: Identity['assignment'];
@@ -92,8 +101,14 @@ type VaultRun = {
   log?: RaceLog;
   draw?: string;
 };
-function fromLog(log: RaceLog) {
-  return log.lanes.map((lane) => replay(log.level, log.clock, lane, log.alert).path);
+function skipLabel(reason: SkippedLane['reason'], zh: boolean) {
+  return {
+    timeout: zh ? '响应超时' : 'Timed out',
+    truncated: zh ? '输出达上限' : 'Output limit reached',
+    invalid: zh ? '路线无效' : 'Invalid route',
+    http: zh ? '服务请求失败' : 'HTTP failure',
+    unavailable: zh ? '未收到有效回复' : 'No usable reply',
+  }[reason];
 }
 function Planning({
   fresh,
@@ -146,13 +161,20 @@ function Planning({
           return;
         }
         if (!response.ok) throw Error('Offline');
-        const answer: HeistReply = await response.json().catch((error) => {
+        const answer: unknown = await response.json().catch((error) => {
           reportProblem('table-response', error, 'heist');
           throw error;
         });
         if (closed) return;
+        if (!verifiedHeistReply(answer, cmd, game.modelIds)) {
+          reportProblem('table-response', new Error('Invalid heist response'), 'heist');
+          // Keep the budget lock even if the server sent a plain error instead of a race update.
+          const error = answer && typeof answer === 'object' && 'error' in answer ? answer.error : undefined;
+          const issue = error === 'budget' || error === 'pricing' || error === 'ledger' ? error : 'model';
+          setResult({ status: 'failed', counts: [], done: [], issue });
+          return;
+        }
         if (answer.status === 'ready') {
-          if (!verifiedRace(answer.log, game.modelIds)) throw Error('Invalid roster');
           callback.current(answer.log);
           return;
         }
@@ -180,21 +202,35 @@ function Planning({
     return () => clearInterval(timer);
   }, [result.retryAt]);
   const remaining = Math.max(0, Math.ceil(((result.retryAt ?? 0) - time) / 1000));
-  const paused = result.status === 'failed' && result.issue === 'budget';
+  const paused = result.status === 'failed';
+  const canResume = paused && result.issue !== 'budget' && mask.order.length - (result.skipped?.length ?? 0) >= 2;
+  if (result.issue === 'expired') {
+    return (
+      <section className="vh-planning">
+        <h2>{zh ? '对局已过期' : 'Game expired'}</h2>
+        <p role="status">{zh ? '上局路线已失效，未扣筹码。' : 'Routes are no longer available. No chips charged.'}</p>
+        <div className="ac-row">
+          <button className="ac-go" onClick={cancel}>
+            {zh ? '返回选人' : 'Back to lineup'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+  const skipped = new Map(result.skipped?.map((s) => [s.seat, s.reason]));
   const issues = {
     pricing: guardMessages.pricing[zh ? 1 : 0],
     budget: guardMessages.budget[zh ? 1 : 0],
     ledger: guardMessages.ledger[zh ? 1 : 0],
     offline: zh ? '本机 ' + provider + ' 服务暂不可用。' : 'Local ' + provider + ' service unavailable.',
-    expired: zh ? '对局已过期，未扣筹码。' : 'Game expired. No chips charged.',
     rate: zh ? provider + ' 限流，请稍后继续。' : provider + ' rate limit. Resume after cooldown.',
-    model: zh ? '未获取有效路线。继续只补未完成的规划。' : 'Missing plan. Resume to request only missing plans.',
+    model: zh ? '没有收到完整赛况，未扣筹码。' : 'Missing race data. No chips charged.',
     busy: zh ? '另一桌正在规划，稍后继续。' : 'Another race is planning. Try again shortly.',
   };
   return (
     <section className="vh-planning">
       <h2>{paused ? (zh ? '规划已暂停' : 'Planning paused') : zh ? '独立规划中' : 'Planning routes'}</h2>
-      {!paused && <small>{paidNotice(zh)}</small>}
+      {(!paused || canResume) && <small>{paidNotice(zh)}</small>}
       {mask.order.map((i) => (
         <div key={i} className="vh-progress">
           <strong style={{ color: colors[mask.color(i)] }}>
@@ -204,16 +240,14 @@ function Planning({
             {mask.name(i)}
           </strong>
           <span>
-            {result.done[i]
-              ? '✓ ' + (zh ? '已提交' : 'Locked')
-              : paused
-                ? zh
-                  ? '已暂停'
-                  : 'Paused'
-                : result.failed?.includes(i)
+            {skipped.has(i)
+              ? (zh ? '已跳过 · ' : 'Skipped · ') + skipLabel(skipped.get(i)!, zh)
+              : result.done[i]
+                ? '✓ ' + (zh ? '已提交' : 'Locked')
+                : paused
                   ? zh
-                    ? '待重试'
-                    : 'Pending'
+                    ? '已暂停'
+                    : 'Paused'
                   : result.counts[i]
                     ? zh
                       ? '重新规划…'
@@ -229,12 +263,12 @@ function Planning({
       ) : (
         <p role="status">
           {zh
-            ? '所有模型同时看同一张地图，各自选择路线和技能。收到全部方案后同步起跑。'
-            : 'Each model chooses its own route and powers. All start together once plans are in.'}
+            ? '模型独立规划路线和技能。个别模型超时或路线无效会自动跳过。'
+            : 'Models plan independently. Timed-out or invalid routes are skipped automatically.'}
         </p>
       )}
       <div className="ac-row">
-        {result.status === 'failed' && result.issue !== 'expired' && !paused && (
+        {canResume && (
           <button
             className="ac-go"
             disabled={!!remaining}
@@ -254,15 +288,33 @@ function Planning({
 function RaceReview({ game, zh, mask }: { game: VaultRun; zh: boolean; mask: Identity }) {
   const { paths, log } = game;
   if (!log) return null;
-  const first = finishHeist(paths);
+  const { winners: first, voided } = heistResult(paths, game.pick, game.stake);
   return (
     <section className="vh-report">
       <div className="hall-report-title">
         <h2>{zh ? '路线复盘' : 'Route review'}</h2>
-        <HallLink zh={zh} model={first.length === 1 ? log.lanes[first[0]][0]?.model : undefined} />
+        {!voided && <HallLink zh={zh} model={first.length === 1 ? log.lanes[first[0]][0]?.model : undefined} />}
       </div>
       <div>
         {mask.order.map((i) => {
+          const skipped = log.skipped?.find((s) => s.seat === i);
+          if (skipped)
+            return (
+              <article key={i} className="vh-absent">
+                <div>
+                  <strong style={{ color: colors[mask.color(i)] }}>
+                    <span className="vh-mini">
+                      <VaultActor seat={mask.color(i)} />
+                    </span>
+                    {mask.roster[i]}
+                  </strong>
+                  <span>{zh ? '已跳过' : 'Skipped'}</span>
+                </div>
+                <p>
+                  {skipLabel(skipped.reason, zh)} · {zh ? '不计战绩' : 'Unranked'}
+                </p>
+              </article>
+            );
           const path = paths[i];
           const final = path[path.length - 1];
           const result =
@@ -331,23 +383,33 @@ function Vault(props: TableProps) {
   const { mode, again } = props,
     watch = mode === 'heistRace';
   const { run: saved, update, start, bet, finish, zh } = useGame<VaultRun>(props);
+  // Reconstruct the paid race from receipts rather than trusting saved display paths.
+  const checkedPaths = useMemo(
+    () =>
+      saved?.source === 'hedra' && saved.log && verifiedRace(saved.log, saved.modelIds)
+        ? racePaths(saved.log)
+        : undefined,
+    [saved?.log, saved?.source, saved?.modelIds],
+  );
   // Never resume a retired provider's match using another roster or a paid request.
   const match =
     saved &&
     (((!saved.source || saved.source === 'local') && !saved.log) ||
       (saved.source === 'hedra' &&
         (saved.modelIds === undefined || resolveLineup(saved.modelIds)) &&
-        (!saved.log || verifiedRace(saved.log, saved.modelIds))))
-      ? saved
+        (!saved.log || checkedPaths)))
+      ? checkedPaths
+        ? { ...saved, paths: checkedPaths }
+        : saved
       : null;
-  const [end, setEnd] = useState<{ game: VaultRun; title: string; delta: number | null }>();
+  const [end, setEnd] = useState<{ game: VaultRun; title: Text; delta: number | null }>();
   const current = match ?? end?.game;
   const [level, change] = useState(current?.run.level ?? 0);
   const [clock] = useState(() => current?.run.clock ?? (watch ? Math.floor(Math.random() * 24) : 0));
   const [pick, choose] = useState(current?.pick ?? -1);
   const [power, arm] = useState<Power>('none');
   const [tip, hint] = useState<ReturnType<typeof suggest>>();
-  const [msg, say] = useState('');
+  const [msg, say] = useState<Text>();
   const [choice, setChoice] = useState<Source>(current?.source ?? vaultSources[0]);
   const [hard, setHard] = useState(current?.run.alert ?? true);
   const source = watch ? (current ? (current.source ?? 'local') : choice) : 'local';
@@ -377,13 +439,12 @@ function Vault(props: TableProps) {
   const alert = source !== 'local' && (current ? !!current.run.alert : hard);
   const planning = !!match && paid && !match.log;
   const [following, follow] = useState<number>();
-  const focus = board?.focus ?? following ?? pick;
+  const missing = new Map(current?.log?.skipped?.map((s) => [s.seat, s.reason]));
+  const count = crews.length - missing.size;
+  const voided = !!current?.log && count < 2;
+  const target = board?.focus ?? following ?? pick;
+  const focus = missing.has(target) ? (mask.order.find((i) => !missing.has(i)) ?? -1) : target;
   const r = current?.run ?? { ...begin(level), clock, alert };
-  const sources = {
-    hedra: zh ? 'Hedra 付费' : 'Hedra Paid',
-    sandbox: zh ? 'Hedra 沙箱 · 自备密钥' : 'Hedra Sandbox · BYOK',
-    local: zh ? '本地' : 'Local',
-  };
   const difficulty = alert
     ? zh
       ? '高警戒 · 3 守卫'
@@ -417,27 +478,30 @@ function Vault(props: TableProps) {
     420,
     () => {
       if (!match) return;
-      if (paths.some((p) => pos < p.length - 1)) {
+      if (!voided && paths.some((p) => pos < p.length - 1)) {
         update({ ...match, pos: pos + 1 });
         return;
       }
-      const winners = source === 'local' ? chaseResult(paths) : finishHeist(paths);
-      const title = winners.length
-        ? mask.order
-            .filter((i) => winners.includes(i))
-            .map((s) => crews[s])
-            .join(' / ')
-        : zh
-          ? '全部失手'
-          : 'No escape';
+      const result = paid ? heistResult(paths, pick, match.stake) : undefined;
+      const winners = result?.winners ?? chaseResult(paths);
+      const leaders = mask.order.filter((i) => winners.includes(i)).map((i) => crews[i]).join(' / ');
+      const title = voided
+        ? label('Race void', '参赛不足 · 本局无效')
+        : leaders
+          ? label(leaders, leaders)
+          : label('No escape', '全部失手');
       const delta = finish(
-        raceDelta(winners, pick, match.stake, crews.length),
-        label(sources[source] + ' · ' + crews[pick], sources[source] + ' · ' + crews[pick]),
-        label('Top ' + (winners.length ? title : '—'), '冠军 ' + (winners.length ? title : '—')),
+        result?.delta ?? raceDelta(winners, pick, match.stake, crews.length),
+        heistPick(heistSources[source], crews[pick]),
+        voided
+          ? label('Void · Refund', '无效局 · 退回筹码')
+          : missing.has(pick)
+            ? label('Pick skipped · Refund', '所押模型跳过 · 退回筹码')
+            : label('Top ' + (leaders || '—'), '冠军 ' + (leaders || '—')),
         undefined,
-        crews.length,
+        count,
       );
-      if (source === 'hedra' && match.log) recordRace(match.id, match.log, match.modelIds, winners);
+      if (source === 'hedra' && match.log && !voided) recordRace(match.id, match.log, match.modelIds, winners);
       setEnd({ delta, title, game: match });
     },
     zh,
@@ -451,18 +515,12 @@ function Vault(props: TableProps) {
     const hit = next.hp < r.hp;
     say(
       hit
-        ? zh
-          ? '触发警报！失去一颗心'
-          : 'Alarm! Lost a heart'
+        ? label('Alarm! Lost a heart', '触发警报！失去一颗心')
         : next.key && !r.key
-          ? zh
-            ? '已开闸，去拿钻石'
-            : 'Gates open. Get the jewel'
+          ? label('Gates open. Get the jewel', '已开闸，去拿钻石')
           : next.jewel && !r.jewel
-            ? zh
-              ? '拿到了！返回出口'
-              : 'Got it! Head back'
-            : '',
+            ? label('Got it! Head back', '拿到了！返回出口')
+            : undefined,
     );
     if (next.status === 'live') {
       beep(...(hit ? [240, 110] : [500]));
@@ -471,16 +529,10 @@ function Vault(props: TableProps) {
     }
     const won = next.status === 'won';
     const title = won
-      ? zh
-        ? '成功撤离'
-        : 'Escaped'
+      ? label('Escaped', '成功撤离')
       : next.hp === 0
-        ? zh
-          ? '被捕'
-          : 'Caught'
-        : zh
-          ? '超时'
-          : 'Time up';
+        ? label('Caught', '被捕')
+        : label('Time up', '超时');
     setEnd({
       game,
       title,
@@ -491,7 +543,7 @@ function Vault(props: TableProps) {
       ),
     });
   }
-  const displaySeats = watch ? mask.order : [0];
+  const displaySeats = watch ? mask.order.filter((i) => !missing.has(i)) : [0];
   const actors = watch ? (racers.length ? racers : crews.map(() => r)) : [r];
   const legal = moves(r);
   const styles = zh ? ['抢时间', '绕警卫', '先规划'] : ['Rush', 'Dodge', 'Plan'];
@@ -546,7 +598,7 @@ function Vault(props: TableProps) {
           : zh
             ? '建议走金色格'
             : 'Take the golden tile'
-        : msg;
+        : msg?.[props.lang];
   return (
     <div className="vh">
       <div className="vh-controls">
@@ -742,7 +794,7 @@ function Vault(props: TableProps) {
                         }
                       }}
                     >
-                      {sources[s]}
+                      {heistSources[s][props.lang]}
                     </button>
                   ))}
                 </div>
@@ -772,7 +824,7 @@ function Vault(props: TableProps) {
             )}
             {watch && current && (
               <strong className="vh-mode">
-                {sources[source]} · {difficulty}
+                {heistSources[source][props.lang]} · {difficulty}
               </strong>
             )}
             {sandbox ? (
@@ -796,7 +848,7 @@ function Vault(props: TableProps) {
                   game={match}
                   mask={mask}
                   zh={zh}
-                  accept={(log) => update({ ...match, log, paths: fromLog(log) })}
+                  accept={(log) => update({ ...match, log, paths: racePaths(log) })}
                   cancel={() => {
                     update(null);
                     again();
@@ -810,7 +862,8 @@ function Vault(props: TableProps) {
                       const a = racers[i];
                       return (
                         <button
-                          className="vh-crew"
+                          className={missing.has(i) ? 'vh-crew vh-absent' : 'vh-crew'}
+                          disabled={missing.has(i)}
                           key={name}
                           aria-pressed={focus === i}
                           onClick={() => {
@@ -828,39 +881,70 @@ function Vault(props: TableProps) {
                             {name}
                           </strong>
                           <span>
-                            {!a
-                              ? source === 'local'
-                                ? styles[i]
-                                : mask.blind
-                                  ? '—'
-                                  : 'Hedra'
-                              : a.status === 'won'
-                                ? '★ ' + (source === 'local' ? a.turn + 4 * (2 - a.hp) : a.turn)
-                                : a.status === 'lost' || pos >= paths[i].length - 1
+                            {missing.has(i) ? (
+                              <>
+                                {zh ? '已跳过' : 'Skipped'} · {skipLabel(missing.get(i)!, zh)}
+                              </>
+                            ) : voided ? (
+                              zh ? (
+                                '已提交'
+                              ) : (
+                                'Submitted'
+                              )
+                            ) : !a ? (
+                              source === 'local' ? (
+                                styles[i]
+                              ) : mask.blind ? (
+                                '—'
+                              ) : (
+                                'Hedra'
+                              )
+                            ) : a.status === 'won' ? (
+                              '★ ' + (source === 'local' ? a.turn + 4 * (2 - a.hp) : a.turn)
+                            ) : a.status === 'lost' || pos >= paths[i].length - 1 ? (
+                              zh ? (
+                                '失手'
+                              ) : (
+                                'Out'
+                              )
+                            ) : (
+                              (a.hidden
+                                ? zh
+                                  ? '隐身'
+                                  : 'Cloak'
+                                : a.frozen
                                   ? zh
-                                    ? '失手'
-                                    : 'Out'
-                                  : (a.hidden
-                                      ? zh
-                                        ? '隐身'
-                                        : 'Cloak'
-                                      : a.frozen
-                                        ? zh
-                                          ? '冻结'
-                                          : 'Freeze'
-                                        : a.jewel
-                                          ? tasks[2]
-                                          : a.key
-                                            ? tasks[1]
-                                            : tasks[0]) +
-                                    ' ' +
-                                    '♥'.repeat(a.hp)}
+                                    ? '冻结'
+                                    : 'Freeze'
+                                  : a.jewel
+                                    ? tasks[2]
+                                    : a.key
+                                      ? tasks[1]
+                                      : tasks[0]) +
+                              ' ' +
+                              '♥'.repeat(a.hp)
+                            )}
                           </span>
                         </button>
                       );
                     })}
                   </div>
-                  {!end && (
+                  {!!missing.size && (
+                    <p role="status" className="vh-adjusted">
+                      {voided
+                        ? zh
+                          ? '不足两位有效选手，退回筹码，不计战绩。'
+                          : 'Fewer than two racers. Stake refunded. No standings.'
+                        : missing.has(pick)
+                          ? zh
+                            ? '你押的模型已跳过，退回筹码。'
+                            : 'Your pick was skipped. Stake refunded.'
+                          : zh
+                            ? `${count} 位参赛 · 独赢净赚 ${count - 1} 倍`
+                            : `${count} racers · Solo win +${count - 1}×`}
+                    </p>
+                  )}
+                  {!end && !voided && (
                     <p>
                       {current
                         ? zh
@@ -877,7 +961,7 @@ function Vault(props: TableProps) {
                   )}
 
                   {match
-                    ? controls
+                    ? !voided && controls
                     : !end &&
                       bet(
                         pick === -1 ? (zh ? '选择冠军' : 'Pick a winner') : zh ? '开始竞速' : 'Race',
@@ -887,6 +971,10 @@ function Vault(props: TableProps) {
                   {!current && (
                     <small>
                       {payout(zh, crews.length)} {zh ? '全败也退回。' : 'All fail refunds.'}
+                      {paid &&
+                        (zh
+                          ? ' 有缺席时按实际人数结算，押中缺席者退注。'
+                          : ' Odds adjust to starters. Skipped picks are refunded.')}
                     </small>
                   )}
                 </>
@@ -934,7 +1022,7 @@ function Vault(props: TableProps) {
                             onClick={() => {
                               arm(power === p ? 'none' : p);
                               hint(undefined);
-                              say('');
+                              say(undefined);
                             }}
                           >
                             {cloak ? <Ghost /> : <Snowflake />}
@@ -1005,7 +1093,7 @@ function Vault(props: TableProps) {
             {end && (
               <>
                 {watch && <IdentityReveal mask={mask} />}
-                <Outcome {...end} zh={zh} reset={again} />
+                <Outcome title={end.title[props.lang]} delta={end.delta} zh={zh} reset={again} />
               </>
             )}
           </div>
@@ -1015,7 +1103,8 @@ function Vault(props: TableProps) {
     </div>
   );
 }
-import { repliesPerRound, type SpyView, type SpyAction, type SpyError, type SpyCommand } from './spyProtocol';
+import type { SpyView, SpyAction, SpyError, SpyCommand } from './spyProtocol';
+const spySteps: SpyAction['kind'][] = ['speak', 'ask', 'vote', 'next'];
 type GameState = Spy | SpyView;
 function isLive(s: GameState): s is SpyView {
   return 'mine' in s;
@@ -1041,10 +1130,6 @@ function problemText(issue: SpyError, zh: boolean, mask: Identity, provider: str
     topic: label(
       'Could not generate a usable pair. Try again or choose local practice. No chips charged.',
       'AI 暂时没出好题，未扣筹码。请重试或切换本地练习。',
-    ),
-    invalidMessage: label(
-      'Use 2–96 characters. Avoid secret words and repeats.',
-      '请写 2–96 个字，避开密词和重复发言。',
     ),
     invalidClue: label('Avoid secret words and repeated clues.', '请换个说法，避开密词和重复线索。'),
     invalid: label('This move is no longer available.', '本次操作已失效。'),
@@ -1140,97 +1225,13 @@ function BallotNotes({
     </section>
   );
 }
-function Debate({
-  state,
-  players,
-  mask,
-  revealed,
-  select,
-  selected,
-}: {
-  state: SpyView;
-  players: string[];
-  mask: Identity;
-  revealed: boolean;
-  select?: (seat: number) => void;
-  selected: number;
-}) {
-  const zh = mask.lang === 'zh';
-  const log = useRef<HTMLUListElement>(null);
-  const lines = state.debate ?? [];
-  const live = state.phase === 'vote';
-  const current = lines.filter((line) => line.round === state.round);
-  useEffect(() => {
-    const node = log.current;
-    if (node && live) node.scrollTop = current.length > state.alive.length - 1 ? node.scrollHeight : 0;
-  }, [current.length, live, state.alive.length]);
-  if (!lines.length) return null;
-  const title = zh ? '自由辩论' : 'Open debate';
-  const room = zh ? '全桌' : 'Everyone';
-  const portrait = (seat: number) => (seat === 0 ? 0 : mask.color(seat) + 1);
-  const transcript = (round: number, active: boolean) => (
-    <ul ref={active ? log : undefined} role={active ? 'log' : undefined} aria-label={title}>
-      {lines
-        .filter((line) => line.round === round)
-        .map(({ seat, target, text }, idx) => {
-          const author = (
-            <>
-              <Portrait seat={portrait(seat)} />
-              <strong style={{ color: colors[portrait(seat)] }}>{players[seat]}</strong>
-            </>
-          );
-          const clickable = active && select && seat !== 0 && state.alive.includes(seat);
-          return (
-            <li key={idx} className={seat === 0 ? 'ac-own' : target === 0 ? 'ac-challenged' : undefined}>
-              <div>
-                {clickable ? (
-                  <button
-                    type="button"
-                    aria-pressed={selected === seat}
-                    aria-label={(zh ? '回应 ' : 'Respond to ') + players[seat]}
-                    onClick={() => select(seat)}
-                  >
-                    {author}
-                  </button>
-                ) : (
-                  <span>{author}</span>
-                )}
-                <span className="ac-address">→ {target === null ? room : players[target]}</span>
-              </div>
-              <p>{revealed ? text : mask.scrub(text)}</p>
-            </li>
-          );
-        })}
-    </ul>
-  );
-  return (
-    <section className="ac-debate" aria-label={title}>
-      {live && current.length > 0 && (
-        <>
-          <div className="ac-ballot-head">
-            <h3>{title}</h3>
-            <small>{zh ? '点头像选人 · 质疑不算投票' : 'Pick a portrait · Votes are separate'}</small>
-          </div>
-          {transcript(state.round, true)}
-        </>
-      )}
-      {[...new Set(lines.map((line) => line.round))]
-        .filter((round) => !live || round !== state.round)
-        .map((round) => (
-          <details key={round}>
-            <summary>{zh ? '第 ' + round + ' 轮辩论回顾' : 'Review round ' + round + ' debate'}</summary>
-            {transcript(round, false)}
-          </details>
-        ))}
-    </section>
-  );
-}
-
 function Undercover(props: TableProps) {
   const { lang, again } = props;
   const { run: saved, update, bet, finish, start, zh } = useGame<SpyRun>(props);
   const run = saved && (!isLive(saved.state) || saved.state.provider === 'hedra') ? saved : null;
 
+  // Older tabs can still have a pending discussion action. Never resend it or block voting.
+  const pending = run?.pending && spySteps.includes(run.pending.kind) ? run.pending : undefined;
   const [end, setEnd] = useState<{ state: GameState; delta: number | null }>();
   const [draw] = useState(() => run?.draw ?? crypto.randomUUID());
   const [input, type] = useState('');
@@ -1245,7 +1246,7 @@ function Undercover(props: TableProps) {
   const [reviewError, setReviewError] = useState(false);
   const [busy, setBusy] = useState<SpyAction['kind'] | 'start' | null>(null);
   const [error, fail] = useState<SpyError | undefined>(
-    run?.pending && run.budgetBlocked ? { error: 'budget' } : undefined,
+    pending && run?.budgetBlocked ? { error: 'budget' } : undefined,
   );
   const budgetBlocked = error?.error === 'budget';
   const active = useRef(true);
@@ -1280,19 +1281,18 @@ function Undercover(props: TableProps) {
   // The server records each simultaneous batch by model ID. Show it in seat order instead.
   const signals =
     r && isLive(r)
-      ? [...r.receipts].sort((a, b) => {
-          const order = { speak: 0, ask: 1, debate: 2, reply: 3, vote: 4 };
-          return (
-            a.round - b.round ||
-            order[a.kind] - order[b.kind] ||
-            mask.order.indexOf(a.seat) - mask.order.indexOf(b.seat)
-          );
-        })
+      ? r.receipts
+          .filter((e) => spySteps.includes(e.kind))
+          .sort(
+            (a, b) =>
+              a.round - b.round ||
+              spySteps.indexOf(a.kind) - spySteps.indexOf(b.kind) ||
+              mask.order.indexOf(a.seat) - mask.order.indexOf(b.seat),
+          )
       : [];
   const hidden = mask.blind && !end;
   const roles = zh ? ['平民', '卧底'] : ['Citizen', 'Spy'];
   const job = (s: GameState, i: number) => roles[Number(i === s.spy)];
-  const pending = run?.pending;
   async function deal() {
     if (busy) return;
     fail(undefined);
@@ -1329,40 +1329,32 @@ function Undercover(props: TableProps) {
     setBusy(null);
     if ('error' in res) {
       if (res.error === 'budget') update({ ...run, pending: a, budgetBlocked: true });
-      if (res.error === 'invalidMessage' || res.error === 'invalidClue') update({ ...run, pending: undefined });
+      if (res.error === 'invalidClue') update({ ...run, pending: undefined });
       fail(res);
       return;
     }
-    act(res, a.kind === 'reply' && a.text === '');
+    act(res);
   }
   const waitText =
     busy === 'vote'
       ? zh
         ? '模型正在独立投票…'
         : 'Collecting secret ballots…'
-      : busy === 'debate'
+      : busy === 'ask'
         ? zh
-          ? '大家正在提出质疑…'
-          : 'Collecting suspicions…'
-        : busy === 'reply'
+          ? '对方正在回应追问…'
+          : 'Waiting for the reply…'
+        : busy === 'speak'
           ? zh
-            ? '正在回应…'
-            : 'Waiting for replies…'
-          : busy === 'ask'
-            ? zh
-              ? '对方正在回应追问…'
-              : 'Waiting for the reply…'
-            : busy === 'speak'
-              ? zh
-                ? '模型正在写线索…'
-                : 'Models are writing clues…'
-              : zh
-                ? '正在准备 AI 词对…'
-                : 'Preparing the AI word pair…';
-  function act(next: GameState, keepDraft = false) {
+            ? '模型正在写线索…'
+            : 'Models are writing clues…'
+          : zh
+            ? '正在准备 AI 词对…'
+            : 'Preparing the AI word pair…';
+  function act(next: GameState) {
     if (!run) return;
     if (next.phase !== 'vote') mark(-1);
-    if (!keepDraft) type('');
+    type('');
     update({ ...run, state: next, pending: undefined, budgetBlocked: undefined });
     if (next.phase !== 'won' && next.phase !== 'lost') beep(650);
   }
@@ -1387,17 +1379,7 @@ function Undercover(props: TableProps) {
   }, [run, finish, opponents, service]);
   const ready = !busy && !pending;
 
-  const currentDebate = r && isLive(r) ? r.debate?.filter((line) => line.round === r.round) : undefined;
-  const hasOpening = !!currentDebate?.length;
-  const repliesLeft = repliesPerRound - (currentDebate?.filter((line) => line.seat === 0).length ?? 0);
-  const opening = r && isLive(r) && r.phase === 'vote' && currentDebate && !hasOpening ? r.id + '/' + r.revision : null;
-  const requested = useRef<string | null>(null);
-  useEffect(() => {
-    if (!opening || !ready || requested.current === opening) return;
-    requested.current = opening;
-    void send({ kind: 'debate' });
-  }, [opening, ready]);
-  const voting = r?.phase === 'vote' && ready && !opening;
+  const voting = r?.phase === 'vote' && ready;
   const canSpeak = r && r.phase === 'speak' && (isLive(r) ? input.trim().length >= 2 : valid(r, input));
   const action = busy
     ? waitText
@@ -1409,23 +1391,15 @@ function Undercover(props: TableProps) {
         ? zh
           ? '描述你的词'
           : 'Describe your word'
-        : opening
+        : voting
           ? zh
-            ? '自由辩论'
-            : 'Open debate'
-          : voting && hasOpening && repliesLeft > 0
-            ? zh
-              ? '质疑、辩护或投票'
-              : 'Debate or vote'
-            : voting
-              ? zh
-                ? '点选一名嫌疑人'
-                : 'Pick a suspect'
-              : r
-                ? players[r.out] + (zh ? ' 出局' : r.out === 0 ? ' are out' : ' is out')
-                : zh
-                  ? '谁拿了不同的词？'
-                  : 'Who has the odd word?';
+            ? '点选一名嫌疑人'
+            : 'Pick a suspect'
+          : r
+            ? players[r.out] + (zh ? ' 出局' : r.out === 0 ? ' are out' : ' is out')
+            : zh
+              ? '谁拿了不同的词？'
+              : 'Who has the odd word?';
   return (
     <div className={'ac-salon' + (live ? ' ac-live' : '')}>
       {!r && !busy && <IdentityBar mask={mask} onChange={() => fail(undefined)} />}
@@ -1481,8 +1455,6 @@ function Undercover(props: TableProps) {
                       !out &&
                       (busy === 'vote' ||
                         busy === 'speak' ||
-                        busy === 'debate' ||
-                        (busy === 'reply' && pending?.kind === 'reply' && (!pending.seat || pending.seat === i)) ||
                         (busy === 'ask' && pending && 'seat' in pending && pending.seat === i)) && (
                         <small className="ac-thinking">
                           {busy === 'vote' ? (zh ? '投票中' : 'Voting') : zh ? '发言中' : 'Writing'}
@@ -1562,8 +1534,8 @@ function Undercover(props: TableProps) {
             <p>
               {live
                 ? zh
-                  ? `没人知道自己的阵营。只有一人拿到不同的词。亮线索后自由辩论，再投票。${service} 模型会看到发言，请勿输入隐私信息。`
-                  : `One word is different. Nobody knows their role. Give clues, debate and vote. ${service} models see your messages. Keep personal details out.`
+                  ? `没人知道自己的阵营。只有一人拿到不同的词。一起亮出线索，再选人投票。${service} 模型会看到你的线索，请勿输入隐私信息。`
+                  : `One word is different. Nobody knows their role. Reveal clues together, then vote. ${service} models see your clues. Keep personal details out.`
                 : zh
                   ? '内置题库，五名本地对手，无需联网。'
                   : 'Play offline with five bots and a built-in word list.'}
@@ -1632,88 +1604,13 @@ function Undercover(props: TableProps) {
                   : 'Write independently. Clues appear together. Random seat numbers hide who is human.'}
               </small>
             )}
-            {r && isLive(r) && (
-              <Debate
-                state={r}
-                players={players}
-                mask={mask}
-                revealed={!!end}
-                selected={suspect}
-                select={voting ? mark : undefined}
-              />
-            )}
-            {voting && live && hasOpening && (
-              <div className="ac-dialogue">
-                {repliesLeft > 0 && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (input.trim().length >= 2)
-                        send({ kind: 'reply', seat: Math.max(0, suspect), text: input.trim() });
-                    }}
-                  >
-                    <div className="ac-audience">
-                      <button type="button" onClick={() => mark(-1)} aria-pressed={suspect < 1}>
-                        {zh ? '全桌' : 'Everyone'}
-                      </button>
-                      {mask.order
-                        .filter((i) => r?.alive.includes(i))
-                        .map((i) => (
-                          <button key={i} type="button" aria-pressed={suspect === i} onClick={() => mark(i)}>
-                            {players[i]}
-                          </button>
-                        ))}
-                    </div>
-                    <div className="ac-composer">
-                      <input
-                        aria-label={zh ? '辩论发言' : 'Debate message'}
-                        maxLength={96}
-                        value={input}
-                        onChange={(e) => type(e.target.value)}
-                        placeholder={
-                          suspect > 0
-                            ? (zh ? '追问或回应 ' : 'Challenge or answer ') + players[suspect]
-                            : zh
-                              ? '向全桌辩护或提出质疑'
-                              : 'Make your case to everyone'
-                        }
-                      />
-                      <button disabled={input.trim().length < 2}>{zh ? '发送' : 'Send'}</button>
-                    </div>
-                  </form>
-                )}
-                <div className="ac-row">
-                  <small>
-                    {repliesLeft > 0
-                      ? zh
-                        ? '本轮还能发言 ' + repliesLeft + ' 次'
-                        : repliesLeft === 1
-                          ? '1 message left'
-                          : repliesLeft + ' messages left'
-                      : zh
-                        ? '本轮发言已用完，点选嫌疑人'
-                        : 'No messages left. Pick a suspect.'}
-                  </small>
-                  {isLive(r) && r.listenedRound !== r.round && (
-                    <button onClick={() => send({ kind: 'reply', seat: 0, text: '' })}>
-                      {zh ? '听他们辩一轮' : 'Let them debate'}
-                    </button>
-                  )}
-                  <button
-                    className="ac-go"
-                    disabled={suspect < 1}
-                    onClick={() => send({ kind: 'vote', seat: suspect })}
-                  >
-                    {zh ? '投票' : 'Vote'} {suspect > 0 ? players[suspect] : ''}
-                  </button>
-                </div>
-              </div>
-            )}
-            {voting && !hasOpening && (
+            {voting && (
               <div className="ac-row">
-                <button disabled={suspect < 1 || r.asked !== -1} onClick={() => send({ kind: 'ask', seat: suspect })}>
-                  {r.asked === -1 ? (zh ? '追问一次' : 'Ask for more') : (zh ? '已追问 ' : 'Asked ') + players[r.asked]}
-                </button>
+                {!live && (
+                  <button disabled={suspect < 1 || r.asked !== -1} onClick={() => send({ kind: 'ask', seat: suspect })}>
+                    {r.asked === -1 ? (zh ? '追问一次' : 'Ask for more') : (zh ? '已追问 ' : 'Asked ') + players[r.asked]}
+                  </button>
+                )}
                 <button className="ac-go" disabled={suspect < 1} onClick={() => send({ kind: 'vote', seat: suspect })}>
                   {zh ? '投票' : 'Vote'} {players[suspect]}
                 </button>
@@ -1796,10 +1693,10 @@ function Undercover(props: TableProps) {
             ? '平民要活着揪出卧底，快速局 2 轮，其他局 3 轮。最高票出局，平票优先采用你的选择，其余抽签。胜负各一倍。'
             : 'Catch the spy or stay hidden for 2 rounds in Quick, 3 otherwise. Whoever gets the most votes is out. Your vote breaks ties when possible, then a random draw. Pays 1 to 1.'}
         </small>
-        {r && isLive(r) && r.receipts.length > 0 && (
+        {r && isLive(r) && signals.length > 0 && (
           <details>
             <summary>
-              {service + (zh ? ' 实时记录' : ' activity')} · {r.receipts.length}
+              {service + (zh ? ' 实时记录' : ' activity')} · {signals.length}
             </summary>
             {end && r.author && (
               <p>
@@ -1809,8 +1706,7 @@ function Undercover(props: TableProps) {
             {signals.map((e, index) => (
               <p key={[e.round, e.seat, e.kind, index].join('-')}>
                 {e.round} · {hidden ? players[e.seat] : e.model} ·{' '}
-                {zh ? { speak: '发言', ask: '追问', debate: '质疑', reply: '回应', vote: '投票' }[e.kind] : e.kind} ·{' '}
-                {e.ms} ms
+                {zh ? { speak: '发言', ask: '追问', vote: '投票' }[e.kind] : e.kind} · {e.ms} ms
               </p>
             ))}
           </details>

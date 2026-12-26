@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { hedraSpyModels, hedraHeistModels } from '../src/hedraRoster';
 import { HedraGuardError, HedraOutputLimit } from './hedraGuard';
 import { vaultPlan, verifyCatalog } from './hedraCatalog';
+import { readHedraStream } from './hedraStream';
 
 const base = 'https://api.hedra.com/v3';
 const local = fileURLToPath(new URL('../.private/', import.meta.url));
@@ -78,7 +79,11 @@ export function hedraProvider(
   const roster = entrants ?? (planning ? hedraHeistModels : hedraSpyModels);
   const thinking = (m: Model) => m.id.startsWith('glm-');
   const low = !planning || planning === 'derby';
-  const outputLimit = (m: Model) => (low || thinking(m) ? 2048 : planning === 'table' ? 256 : 1024);
+  function outputLimit(m: Model) {
+    // Heist needs a complete route after GLM's reasoning, both under the same output cap.
+    if (planning === true) return thinking(m) ? 8192 : 1024;
+    return low || thinking(m) ? 2048 : 256;
+  }
   function modelFor(seat: number) {
     const model = roster[seat - 1];
     if (!Number.isInteger(seat) || !model) throw Error('Invalid seat');
@@ -111,6 +116,7 @@ export function hedraProvider(
     async reply(seat: number, turn: { system: string; data: unknown; schema?: Record<string, unknown> }) {
       const model = modelFor(seat);
       if ((permits.get(seat)?.shift() ?? 0) <= Date.now()) throw new HedraGuardError('pricing');
+      const stream = planning === true && thinking(model);
       const body = JSON.stringify({
         model: model.id,
         reasoning_effort: low ? 'low' : thinking(model) ? 'minimal' : 'none',
@@ -125,7 +131,8 @@ export function hedraProvider(
             ? { response_format: vaultPlan }
             : {}),
         max_tokens: outputLimit(model),
-        stream: false,
+        stream,
+        ...(stream && { stream_options: { include_usage: true } }),
         messages: [
           { role: 'system', content: turn.system },
           { role: 'user', content: JSON.stringify(turn.data) },
@@ -152,16 +159,24 @@ export function hedraProvider(
           retrySeconds: Math.max(1, Number(response.headers.get('retry-after')) || 60),
         });
       if (!response.ok) throw Error('Hedra HTTP ' + response.status);
-      const reply = await response.json().catch(() => null);
+      const reply = stream
+        ? await readHedraStream(response, model.id, signal)
+        : await response.json().catch(() => null);
       if (reply?.model !== model.id) throw Error('Unverified model');
       if (reply.error || !Array.isArray(reply.choices) || reply.choices.length !== 1) throw Error('Incomplete answer');
       const choice = reply.choices?.[0];
       const ms = Math.max(1, Math.round(performance.now() - start));
-      if (choice?.finish_reason === 'length') {
+      const text = choice?.message?.content;
+      // Some planning responses report a full generation budget with no
+      // visible answer. Keep Derby's stricter finish_reason scoring separate.
+      const exhaustedPlan =
+        planning === true &&
+        reply.usage?.completion_tokens === outputLimit(model) &&
+        (text == null || (typeof text === 'string' && !text.trim()));
+      if (choice?.finish_reason === 'length' || exhaustedPlan) {
         if (planning === 'derby') throw new HedraOutputLimit(model.id, ms);
         throw Error('Truncated');
       }
-      const text = choice?.message?.content;
       if (choice?.finish_reason !== 'stop' || typeof text !== 'string' || !text.trim())
         throw Error('Incomplete answer');
       const input = reply.usage?.prompt_tokens;

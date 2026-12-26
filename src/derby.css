@@ -880,8 +880,19 @@
   margin: 0 auto;
   flex-wrap: wrap;
 }
-.dr-board[inert] {
-  opacity: 0.66;
+.dr-legs button[data-ready='true'] {
+  box-shadow: inset 0 -3px var(--teal);
+}
+.dr .dr-progress {
+  font-variant-numeric: tabular-nums;
+}
+.dr .hq-status button {
+  min-height: 34px;
+  font-size: 0.88em;
+}
+.dr-action button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .dr .hq-status {
   color: var(--gold);

@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BlackjackTable } from '../src/BlackjackTable';
+import { remember } from '../src/blackjackSeats';
 import { ClubTable } from '../src/ClubTable';
 import { HoldemTable } from '../src/HoldemTable';
 import { hedraClubMatch, nextMatch } from '../src/clubRun';
@@ -136,3 +138,20 @@ for (const game of ['holdem', 'dice', 'flower'] as const) {
     },
   );
 }
+
+it('remembers a local blackjack seat on reload even when paid models are available', () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  const render = () => renderToStaticMarkup(createElement(BlackjackTable, { lang: 'en', toggle: () => {} }));
+  expect(render()).toContain('Hedra · Paid');
+  remember({ same: true, rival: -1 });
+  const local = render();
+  expect(local).toContain('Local EV Bot');
+  expect(local).toContain('Same cards');
+  expect(local).not.toContain('Deal · Paid');
+  remember({ same: false, rival: 0 });
+  expect(render()).toContain('Deal · Paid');
+});

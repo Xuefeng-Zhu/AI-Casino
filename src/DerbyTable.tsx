@@ -1,9 +1,17 @@
-import { hedraEnabled } from './hedraGames';
-import { useQuiz } from './HedraQuiz';
+import { hedraEnabled, hedraError } from './hedraGames';
+import { useQuiz, type QuizJob } from './HedraQuiz';
 import { ModelPicker, useLineup } from './ModelPicker';
 import { resolveLineup } from './hedraRoster';
 import { derbyLabel } from './liveStats';
-import { liveLegs, replyProfile, raceTasks, derbyHistory, saveDerby } from './hedraDerby';
+import {
+  derbyProgress,
+  type DerbyPending,
+  liveLegs,
+  replyProfile,
+  raceTasks,
+  derbyHistory,
+  saveDerby,
+} from './hedraDerby';
 import { HallLink } from './HallLink';
 import { GameHint } from './SeatHint';
 import type { ComponentPropsWithoutRef } from 'react';
@@ -269,14 +277,16 @@ function ranks(values: number[]) {
   );
 }
 function checkedRace(game?: Run | null) {
-  if (!game?.hedra || replyProfile(game.hedra) !== (game.derbyProfile ?? 'legacy')) return;
-  const count = game.hedra.length / 4;
+  if (!game || !Array.isArray(game.odds) || !Array.isArray(game.ids)) return;
+  const count = game.odds.length;
   const seat = (n: number) => Number.isInteger(n) && n >= 0 && n < count;
   if (
     !seat(game.pick) ||
     (game.guess !== undefined && !seat(game.guess)) ||
-    !Array.isArray(game.odds) ||
-    game.odds.length !== count ||
+    ![10, 20, 50].includes(game.stake) ||
+    typeof game.id !== 'string' ||
+    !game.id ||
+    !Number.isInteger(game.course) ||
     !game.odds.every((n) => Number.isInteger(n * 10) && n >= 1.1 && n <= 9) ||
     !Number.isInteger(game.pos) ||
     game.pos < 0 ||
@@ -285,10 +295,18 @@ function checkedRace(game?: Run | null) {
     (game.field !== undefined && !validField(game.field, count))
   )
     return;
-  const models = resolveLineup(game.hedra.slice(0, count).map((v) => v.model));
-  if (!models) return;
   try {
-    return { game, models, questions: liveLegs(game.ids, game.hedra, models) };
+    if (game.pending) {
+      if (!/^derby-[\da-f-]{36}$/i.test(game.id) || game.hedra || game.derbyProfile !== 'reasoning' || !game.field)
+        return;
+      const partial = derbyProgress(game.ids, game.pending);
+      if (partial.models.length !== count || game.pos > partial.questions.length) return;
+      return { game, ...partial };
+    }
+    if (!game.hedra || replyProfile(game.hedra) !== (game.derbyProfile ?? 'legacy')) return;
+    const models = resolveLineup(game.hedra.slice(0, count).map((v) => v.model));
+    if (!models) return;
+    return { game, models, questions: liveLegs(game.ids, game.hedra, models), job: undefined };
   } catch {
     // An invalid or retired question must never settle a restored race.
     return;
@@ -296,7 +314,7 @@ function checkedRace(game?: Run | null) {
 }
 export default function Derby(props: TableProps) {
   const { lang } = props;
-  const { run: saved, start, update, finish, bet, stake, zh } = useGame<Run>(props);
+  const { run: saved, start, update, patch, finish, bet, stake, zh } = useGame<Run>(props);
   const [end, setEnd] = useState<{ game: Run; delta: number | null }>();
   const race = useMemo(() => checkedRace(saved ?? end?.game), [saved, end]);
   const game = race?.game;
@@ -341,13 +359,15 @@ export default function Derby(props: TableProps) {
   const leaders = lanes.filter((l) => winners.includes(l.model));
   const title = leaders.map((l) => l.name).join(' / ') || (zh ? '全部失手' : 'No finish');
   const name = tracks[course][lang];
+  const ready = race?.questions.length ?? 0;
+  const canAdvance = pos < ready || (pos === legs.length && !!run?.hedra);
   const controls = useClock(
     !!run,
-    pos === 0 ? 1100 : 2380,
+    pos === 0 ? 0 : 2380,
     () => {
-      if (!run) return;
+      if (!run || !canAdvance) return;
       if (pos < legs.length) {
-        update({ ...run, pos: pos + 1 });
+        patch(run.id, { pos: pos + 1 });
         beep(pos + 1 === legs.length ? 990 : 610);
       } else {
         const victor = leaders.map((l) => names[l.model]).join(' / ');
@@ -380,6 +400,7 @@ export default function Derby(props: TableProps) {
       }
     },
     zh,
+    { index: pos, ready: canAdvance },
   );
   function choose(c: number, blind = field.blind, size = picked.length) {
     setField(drawField(blind, Math.random, size));
@@ -390,13 +411,93 @@ export default function Derby(props: TableProps) {
     setFocus(-1);
     beep(440);
   }
+  function collect(locked: Run, job: QuizJob) {
+    const modelIds = models.map((m) => m.id);
+    quiz.begin(
+      job,
+      (results) => {
+        if (replyProfile(results) !== 'reasoning') throw Error('model');
+        liveLegs(locked.ids, results, models);
+        patch(locked.id, { pending: undefined, hedra: results });
+      },
+      ({ done, tools }) => {
+        const pending: DerbyPending = { modelIds, done: [...done], tools: [...tools] };
+        // Check the model, seat and question before saving a batch.
+        derbyProgress(locked.ids, pending);
+        patch(locked.id, { pending });
+      },
+    );
+  }
+  function launch() {
+    if (!hedraEnabled || quiz.busy || run || pick < 0) return;
+    setFocus(-1);
+    const pending: DerbyPending = { modelIds: models.map((m) => m.id), done: [], tools: [] };
+    const locked = start({
+      course,
+      ids,
+      pick,
+      pos: 0,
+      odds,
+      field,
+      guess: field.blind ? guess : undefined,
+      derbyProfile: 'reasoning',
+      pending,
+    });
+    if (locked) collect(locked, { tasks: raceTasks(ids, models), done: new Map(), tools: new Map() });
+  }
+  function cancelRace() {
+    quiz.cancel();
+    update(null);
+    choose(course);
+  }
   const oddsLabel = pick >= 0 ? price(odds[pick]) : '';
   const quote = pick >= 0 ? Math.round((game?.stake ?? stake) * odds[pick]) : 0;
   const previewing = !game;
   const tools = legs.some((l) => l.type === toolType);
   const calls = count * (tools ? 5 : 4);
+  const nextLeg = Math.min(ready + 1, legs.length);
+  const progress = run?.pending?.done.filter(([i]) => Math.floor(i / count) === nextLeg - 1).length ?? 0;
   return (
     <div className="dr">
+      {run?.pending && race?.job && (
+        <div className="dr-live">
+          <div className="ac-row hq-status" role="status">
+            <span className="dr-progress">
+              {quiz.error
+                ? hedraError(quiz.error, zh)
+                : !quiz.busy
+                  ? zh
+                    ? '答题已暂停，已完成的回答已保留。'
+                    : 'Answers saved. Inference paused.'
+                  : quiz.wait
+                    ? zh
+                      ? `每分钟限 60 次 · ${quiz.wait} 秒后继续`
+                      : `60 calls/min · resuming in ${quiz.wait}s`
+                    : zh
+                      ? `${ready ? '后台答题' : '准备起跑'} · 第 ${nextLeg} 段 · ${progress}/${count} 已答`
+                      : `${ready ? 'Answering' : 'At the gates'} · Leg ${nextLeg} · ${progress}/${count} in`}
+            </span>
+            {(!quiz.busy || !!quiz.error) && (
+              <button
+                disabled={!hedraEnabled}
+                onClick={() => {
+                  if (quiz.busy) quiz.retry();
+                  else if (race.job) collect(run, race.job);
+                }}
+              >
+                {quiz.busy
+                  ? zh
+                    ? '仅重试缺失回答 · 付费'
+                    : 'Retry missing · Paid'
+                  : zh
+                    ? '继续答题 · 付费'
+                    : 'Resume answers · Paid'}
+              </button>
+            )}
+            <button onClick={cancelRace}>{zh ? '取消 · 不扣筹码' : 'Cancel · No chips'}</button>
+          </div>
+        </div>
+      )}
       {previewing && !hedraEnabled && (
         <p className="ac-row" role="status">
           {zh ? '赛马需在本机启用 Hedra 实时推理。' : 'This race requires live Hedra on the local server.'}
@@ -404,30 +505,28 @@ export default function Derby(props: TableProps) {
       )}
       {previewing && hedraEnabled && (
         <div className="dr-live">
-          {quiz.panel ?? (
-            <div className="ac-row">
-              <strong>{zh ? 'Hedra · 付费' : 'Hedra · Paid'}</strong>
-              <ModelPicker
-                game="derby"
-                mode="pick"
-                zh={zh}
-                models={picked}
-                onChange={(next) => {
-                  setPicked(next);
-                  refresh(derbyHistory(next));
-                  choose(course, field.blind, next.length);
-                }}
-              />
-              <small>
-                {zh
-                  ? `开跑后消耗预付额度 · ${tools ? '最多 ' : ''}${calls} 次推理 · low · 每次最多 2048 tokens`
-                  : `Prepaid credit · ${tools ? 'up to ' : ''}${calls} calls per race · low · 2048 tokens per call`}
-              </small>
-            </div>
-          )}
+          <div className="ac-row">
+            <strong>{zh ? 'Hedra · 付费' : 'Hedra · Paid'}</strong>
+            <ModelPicker
+              game="derby"
+              mode="pick"
+              zh={zh}
+              models={picked}
+              onChange={(next) => {
+                setPicked(next);
+                refresh(derbyHistory(next));
+                choose(course, field.blind, next.length);
+              }}
+            />
+            <small>
+              {zh
+                ? `开跑后消耗预付额度 · ${tools ? '最多 ' : ''}${calls} 次推理 · low · 每次最多 2048 tokens`
+                : `Prepaid credit · ${tools ? 'up to ' : ''}${calls} calls per race · low · 2048 tokens per call`}
+            </small>
+          </div>
         </div>
       )}
-      <div inert={quiz.busy} className="dr-board">
+      <div className="dr-board">
         {previewing && (
           <nav lang={lang} className="dr-tracks" aria-label={zh ? '选择赛事' : 'Choose a race'}>
             {tracks.map((t, i) => {
@@ -489,6 +588,7 @@ export default function Derby(props: TableProps) {
                   : undefined
               }
               aria-disabled={!!game}
+              data-ready={run && j >= pos && j < ready ? true : undefined}
               aria-current={j + 1 === pos ? 'step' : undefined}
               aria-pressed={focus === j}
               onClick={() => {
@@ -716,20 +816,7 @@ export default function Derby(props: TableProps) {
                         : 'Includes stake. Tied picks refund.'}
                   </small>
                 </div>
-                {bet(
-                  zh ? '付费开跑' : 'Race · Paid',
-                  () => {
-                    setFocus(-1);
-                    const next = { course, ids, pick, pos: 0, odds, field, guess: field.blind ? guess : undefined };
-                    if (!hedraEnabled) return;
-                    quiz.begin(raceTasks(ids, models), (results) => {
-                      if (replyProfile(results) !== 'reasoning') throw Error('model');
-                      liveLegs(ids, results, models);
-                      start({ ...next, derbyProfile: 'reasoning', hedra: results });
-                    });
-                  },
-                  hedraEnabled && pick >= 0,
-                )}
+                {bet(zh ? '付费开跑' : 'Race · Paid', launch, hedraEnabled && pick >= 0)}
               </div>
             </>
           ) : end ? (
@@ -782,7 +869,17 @@ export default function Derby(props: TableProps) {
                   'Pick locked'
                 )}
               </div>
-              {controls}
+              {pos > 0 && controls}
+              {run?.pending && (
+                <small>
+                  {zh
+                    ? (pos ? '暂停仅停赛道演示，后台继续答题。' : '首段全员答完就起跑。') + '已发出的请求可能计费。'
+                    : (pos
+                        ? 'Pause only stops playback. Questions continue in the background. '
+                        : 'Racing starts as soon as everyone answers the first leg. ') +
+                      'Sent requests may still be billed.'}
+                </small>
+              )}
             </>
           )}
         </section>

@@ -1,5 +1,5 @@
 import { maps, patrols, guards, moves, forecast, type Run } from '../src/heist';
-import { maxPlans, parsePlan, replay, type RaceLog, type Receipt } from '../src/heistRace';
+import { maxPlans, parsePlan, replay, type RaceLog, type Receipt, type SkippedLane } from '../src/heistRace';
 import type { hedraProvider } from './hedraLive';
 import { batchGuardIssue, guardIssue } from './hedraGuard';
 import { hedraHeistModels, type HedraGuardIssue } from '../src/hedraRoster';
@@ -65,7 +65,16 @@ Output ONLY JSON {"route":[tile IDs as integers],"cloak":0,"freeze":0}. Replace 
 export type Runner = ReturnType<typeof hedraProvider> & {
   invalidReply?: (seat: number, action: 'plan') => void;
 };
-export type Failure = { issue: 'model' | 'rate' | HedraGuardIssue; failed: number[]; retryAt?: number };
+export type Failure = { issue: 'rate' | 'offline' | HedraGuardIssue; failed: number[]; retryAt?: number };
+function reason(error: unknown): SkippedLane['reason'] {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || /timeout|timed out/i.test(error.message)) return 'timeout';
+    if (error.message === 'Truncated') return 'truncated';
+    if (/^Hedra HTTP \d{3}$/.test(error.message)) return 'http';
+    if (['Invalid route', 'Incomplete answer', 'Unverified model'].includes(error.message)) return 'invalid';
+  }
+  return 'unavailable';
+}
 export async function compete(
   log: RaceLog,
   provider: Runner,
@@ -73,7 +82,9 @@ export async function compete(
 ): Promise<Failure | undefined> {
   for (;;) {
     const states = log.lanes.map((lane) => replay(log.level, log.clock, lane, log.alert));
-    const batch = states.flatMap((s, i) => (s.done ? [] : [i]));
+    const absent = new Set(log.skipped?.map((s) => s.seat));
+    if (log.lanes.length - absent.size < 2) return;
+    const batch = states.flatMap((s, i) => (s.done || absent.has(i) ? [] : [i]));
     if (!batch.length) return;
     try {
       await provider.check(batch.map((i) => i + 1));
@@ -88,9 +99,11 @@ export async function compete(
         let plan;
         try {
           plan = parsePlan(answer.text);
-        } catch (error) {
+          // A well-formed but poor plan still plays. replay() keeps its
+          // legal prefix and allows the normal remaining planning turns.
+        } catch {
           provider.invalidReply?.(i + 1, 'plan');
-          throw error;
+          throw Error('Invalid route');
         }
         const receipt = { model: answer.model, ms: answer.ms, plan };
         record?.(i, receipt);
@@ -98,17 +111,37 @@ export async function compete(
       }),
     );
     const failed: number[] = [];
+    const missing: SkippedLane[] = [];
     let delay = 0;
-    for (const [j, result] of replies.entries())
-      if (result.status === 'rejected') {
+    for (const [j, result] of replies.entries()) {
+      if (result.status !== 'rejected') continue;
+      const error = result.reason;
+      const rateLimited = Number.isFinite(error?.retrySeconds) && error.retrySeconds > 0;
+      if (rateLimited) delay = Math.max(delay, error.retrySeconds);
+      // Blocked calls can resume explicitly. Bad responses are final even
+      // if another seat in the same batch encountered a global guard.
+      if (guardIssue(error) || rateLimited || /^(Unconfigured|Hedra HTTP (401|403))$/.test(error?.message)) {
         failed.push(batch[j]);
-        const seconds = result.reason?.retrySeconds;
-        if (Number.isFinite(seconds)) delay = Math.max(delay, seconds);
-      }
+      } else missing.push({ seat: batch[j], reason: reason(error) });
+    }
     const issue = batchGuardIssue(replies);
+    if (
+      failed.length + missing.length === batch.length &&
+      log.lanes.every((l) => !l.length) &&
+      missing.every((s) => s.reason === 'unavailable' || s.reason === 'timeout' || s.reason === 'http')
+    ) {
+      // A whole-provider outage pauses all lanes. There is no race to score.
+      failed.splice(0, failed.length, ...batch);
+    } else if (missing.length) (log.skipped ??= []).push(...missing);
+    // A blocked last opponent could never restore a contest. Close the
+    // race without offering a paid resume or inventing a submitted route.
+    if (log.skipped && log.lanes.length - log.skipped.length < 2) {
+      for (const seat of failed) log.skipped.push({ seat, reason: 'unavailable' });
+      return;
+    }
     if (issue) return { issue, failed };
-    if (failed.length)
-      return delay ? { issue: 'rate', failed, retryAt: Date.now() + 1000 * delay } : { issue: 'model', failed };
+    if (delay) return { issue: 'rate', failed, retryAt: Date.now() + 1000 * delay };
+    if (failed.length) return { issue: 'offline', failed };
   }
 }
 export function blankLog(level: number, clock: number, alert = false, count = hedraHeistModels.length): RaceLog {
