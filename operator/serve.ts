@@ -4,7 +4,9 @@ import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { hostedApi } from './hostedApi';
+import { hostedPolicy } from './hostedPolicy';
 
+const policy = hostedPolicy(process.env.CASINO_CONVEX_URL);
 const origin = process.env.CASINO_ORIGIN ?? '';
 const credentials = process.env.CREDENTIALS_DIRECTORY;
 const invites = process.env.CASINO_INVITES === '1';
@@ -52,10 +54,7 @@ const server = createServer({ requestTimeout: 20_000, headersTimeout: 12_000 }, 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-  );
+  res.setHeader('Content-Security-Policy', policy);
   const path = (req.url ?? '').split('?', 1)[0];
   if (path.startsWith('/api/')) {
     if (path !== req.url || Number(req.headers['content-length']) > 16384) return reject(res, 400);

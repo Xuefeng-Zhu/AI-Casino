@@ -214,7 +214,7 @@ export function Play({ lang, lab, id }: Props) {
           <h2>{t('After the change, correct answers will…', '改动之后，答对次数会……')}</h2>
           <div className="play-picks">
             {PICKS.map((pick) => (
-              <button key={pick} data-pick={pick} type="button" disabled={lab.busy} onClick={() => void choose(pick)}>
+              <button key={pick} data-pick={pick} type="button" disabled={lab.busy || (!practice && !lab.canWrite)} onClick={() => void choose(pick)}>
                 <b>{verdict(pick, lang)}</b>
                 <span>{pick === 'Regression' ? t('Go down', '减少') : pick === 'Stable' ? t('Stay the same', '不变') : t('Go up', '增加')}</span>
               </button>

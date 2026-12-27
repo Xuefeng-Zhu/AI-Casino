@@ -85,12 +85,14 @@ export function createLab(getDisk: () => Disk, url?: string) {
     snapshot = { ...snapshot, ...patch };
     listeners.forEach((listener) => listener());
   };
-  const show = ({ samples, rounds }: Data) =>
+  const show = ({ samples, rounds }: Data, online = false, error = snapshot.error) =>
     set({
       samples: [...demos, ...samples],
       rounds,
       balance: rounds.reduce((sum, round) => sum + round.delta, 0),
       ready: true,
+      online,
+      error,
     });
   const run = async <T>(work: () => T | Promise<T>): Promise<T> => {
     pending += 1;
@@ -110,16 +112,36 @@ export function createLab(getDisk: () => Disk, url?: string) {
     const player = playerKey(getDisk());
     const client = new ConvexClient(address);
     const unreachable = 'Cannot reach Convex. Retrying.';
+    const syncFailed = 'Could not load Lab records from Convex.';
+    // The socket may open before lab:state has returned, or stay open after a query error.
+    let socketOpen = false;
+    let synced = false;
+    const connected = () => socketOpen && globalThis.navigator?.onLine !== false;
+    const refresh = () => {
+      const reachable = connected();
+      const error = reachable && snapshot.error === unreachable ? '' : snapshot.error;
+      set({ online: reachable && synced, error: globalThis.navigator?.onLine === false ? unreachable : error });
+    };
+    // Chrome can report offline while an existing socket still looks open.
+    // The shared Lab store and its network listeners live for the whole page.
+    if (typeof window !== 'undefined') {
+      window.addEventListener('offline', refresh);
+      window.addEventListener('online', refresh);
+      if (navigator.onLine === false) refresh();
+    }
     client.subscribeToConnectionState(({ isWebSocketConnected, connectionRetries }) => {
-      if (isWebSocketConnected) {
-        set({ online: true, error: snapshot.error === unreachable ? '' : snapshot.error });
-      } else {
-        set({ online: false, error: connectionRetries > 0 ? unreachable : snapshot.error });
-      }
+      socketOpen = isWebSocketConnected;
+      if (!socketOpen && connectionRetries > 0) set({ online: false, error: unreachable });
+      else refresh();
     });
-    client.onUpdate(stateRef, { player }, show, (cause) => {
+    client.onUpdate(stateRef, { player }, (data) => {
+      synced = true;
+      const recovered = snapshot.error === syncFailed || (connected() && snapshot.error === unreachable);
+      show(data, connected(), recovered ? '' : snapshot.error);
+    }, (cause) => {
+      synced = false;
       reportProblem('lab-sync', cause);
-      set({ error: message(cause) });
+      set({ online: false, error: syncFailed });
     });
     // Convex queues mutations while disconnected, which would leave the UI waiting.
     const requireOnline = () => {
@@ -184,7 +206,7 @@ export function createLab(getDisk: () => Disk, url?: string) {
     const reason = `Storage or Convex setup failed: ${message(cause)}`;
     const fail = () => Promise.reject(new Error(reason));
     actions = { play: fail, ingest: fail };
-    set({ ready: true, error: reason });
+    set({ ready: false, error: reason });
   }
 
   return {
@@ -197,11 +219,16 @@ export function createLab(getDisk: () => Disk, url?: string) {
   };
 }
 
+// Switching modes reloads the page. The two histories never merge or migrate.
+const configuredUrl = import.meta.env.VITE_CONVEX_URL?.trim();
+export const labConfigured = Boolean(configuredUrl);
+export const cloudLab = labConfigured && new URLSearchParams(globalThis.location?.search).get('lab') !== 'local';
+
 // One store, and so one Convex subscription, per page.
 let shared: ReturnType<typeof createLab> | undefined;
 
-export function useLab(): Snapshot & Actions {
-  const lab = (shared ??= createLab(() => window.localStorage, import.meta.env.VITE_CONVEX_URL));
+export function useLab() {
+  const lab = (shared ??= createLab(() => window.localStorage, cloudLab ? configuredUrl : undefined));
   const snapshot = useSyncExternalStore(lab.subscribe, lab.get);
-  return { ...snapshot, play: lab.play, ingest: lab.ingest };
+  return { ...snapshot, canWrite: snapshot.ready && (!cloudLab || snapshot.online), play: lab.play, ingest: lab.ingest };
 }

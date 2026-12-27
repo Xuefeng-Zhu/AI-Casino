@@ -54,6 +54,7 @@ const reasons: [RegExp, string][] = [
   [/must have matching original and modified trials$/, '的原题与改题次数必须相同'],
   [/must have unique ids$/, '的 id 不能重复'],
   [/must be 1$/, '必须为 1'],
+  [/^Could not load Lab records from Convex/, '无法从 Convex 载入实验室记录。'],
   [/^Cannot reach Convex.*$/, '无法连接 Convex，正在重试。'],
   [/^Sample limit reached \((\d+)\)\.$/, '已达到样本上限（$1）。'],
   [/^Sample (\S+) is larger than 32 KB\.$/, '样本 $1 超过 32 KB。'],
@@ -283,7 +284,7 @@ export function Explore({ lang, lab }: Props) {
               if (file) void importFile(file);
             }}
           />
-          <button type="button" disabled={!lab.ready || lab.busy} onClick={() => fileInput.current?.click()}>
+          <button type="button" disabled={!lab.canWrite || lab.busy} onClick={() => fileInput.current?.click()}>
             <Upload size={18} aria-hidden="true" />{t('Import', '导入')}
           </button>
           <button type="button" disabled={!exportable.length} onClick={exportFiles}>

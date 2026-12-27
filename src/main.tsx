@@ -21,7 +21,7 @@ const Table = lazy(() => import('./Table').then((m) => ({ default: m.Table })));
 import type { Lang, Text } from './lab';
 
 import type { TableMode } from './parlor';
-import { useLab } from './store';
+import { cloudLab, labConfigured, useLab } from './store';
 
 type LabPage = 'explore' | 'play' | 'rounds' | 'case' | 'clues';
 type LabRoute = { page: LabPage; id?: string };
@@ -33,7 +33,6 @@ type Route =
   | { page: 'table'; mode: TableMode };
 
 const LANG_KEY = 'ai-casino:lang';
-const hosted = Boolean(import.meta.env.VITE_CONVEX_URL);
 
 const nav: { page: LabPage; label: Text }[] = [
   { page: 'play', label: { en: 'Play', zh: '挑战' } },
@@ -119,7 +118,12 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const service = !hosted
+  const switchUrl = new URL(window.location.href);
+  if (cloudLab) switchUrl.searchParams.set('lab', 'local');
+  else switchUrl.searchParams.delete('lab');
+  // A private sample ID may not exist in the other history.
+  switchUrl.hash = active;
+  const service = !cloudLab
     ? zh
       ? '记录保存在此浏览器'
       : 'Records saved in this browser'
@@ -127,9 +131,9 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
       ? zh
         ? '已连接 Convex'
         : 'Convex connected'
-      : zh
-        ? '正在连接 Convex'
-        : 'Connecting to Convex';
+      : lab.ready || lab.error
+        ? zh ? 'Convex 暂不可用' : 'Convex unavailable'
+        : zh ? '正在连接 Convex' : 'Connecting to Convex';
   const props = { lang, lab, id: route.id };
 
   return (
@@ -168,13 +172,29 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
         </a>
       </header>
       <main className="lab-main" ref={main} tabIndex={-1}>
+        {labConfigured && route.page !== 'clues' && (
+          <aside className="lab-storage">
+            <span>
+              {cloudLab
+                ? zh
+                  ? '新预测和导入的样本会保存到 Convex，按浏览器区分。请先移除敏感信息。'
+                  : 'Convex stores new predictions and imports for this browser. Remove sensitive data before importing.'
+                : zh
+                  ? '仅保存在此浏览器。切回 Convex 不会上传本地记录。'
+                  : 'Records stay in this browser. Switching back to Convex never uploads them.'}
+            </span>
+            <a href={switchUrl.href}>
+              {cloudLab ? (zh ? '查看本地记录' : 'Use browser-only history') : (zh ? '切回 Convex' : 'Use Convex')}
+            </a>
+          </aside>
+        )}
         {lab.error && (
           <p className="notice" role="alert">
             {explain(lab.error)[lang]}
           </p>
         )}
         {route.page === 'explore' && <Hero lang={lang} />}
-        {!lab.ready && !lab.error && route.page !== 'clues' ? (
+        {!lab.ready && route.page !== 'clues' ? lab.error ? null : (
           <p className="loading" role="status">
             {zh ? '正在载入记录…' : 'Loading records…'}
           </p>
@@ -209,7 +229,7 @@ function Lab({ lang, toggle, route }: { lang: Lang; toggle: () => void; route: L
         )}
       </main>
       <footer className="lab-foot">
-        <span className={!hosted || lab.online ? 'is-up' : undefined}>{service}</span>
+        <span className={(cloudLab ? lab.online : lab.ready) ? 'is-up' : undefined}>{service}</span>
         <span>
           {route.page === 'clues'
             ? zh

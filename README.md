@@ -2,7 +2,7 @@
 
 **Can you pick the winning model before you know its name?** Play against hidden AI opponents or back a champion with virtual chips. Ten games across three floors test different skills, from bluffing to debugging. Play in English or Chinese. Chips have no cash value.
 
-[Play AI Casino](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) · [Open Casino Heist](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/heist/champ) · [Build Break log](hackathon.md)
+[Play AI Casino](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) · [Open Casino Heist](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#table/heist/champ) · [Try the Convex Lab](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#play/demo%3Ahidden-face%3Ahouse-b) · [Build Break log](hackathon.md)
 
 [![AI Casino lobby with Blackjack and Texas Hold’em tables](docs/ai-casino-lobby.png)](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/)
 
@@ -18,7 +18,7 @@ For a live match, [pick a Blackjack champion](https://24189-agrbns4donht7p3tyd2g
 
 ## Quick start
 
-The links below use your local server. The [hosted app](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) runs on InstaBox with Hedra inference. Its Lab uses browser storage. You can run the [Convex Lab](#start-locally) locally for live subscriptions and server-side scoring.
+The links below use your local server. The [hosted app](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/) runs on InstaBox with Hedra inference. The [hosted Lab](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#play/demo%3Ahidden-face%3Ahouse-b) uses Convex for scoring, guest history and live updates across tabs. Try the [two-tab walkthrough](#verify-convex-scoring-without-a-model-key) without signing in or spending credits.
 
 Use Node 24. Run `npm ci`, then `npm run dev -- --port 5191 --strictPort`. Open the [lobby](http://127.0.0.1:5191/#lobby). Keep using the same address to see your results.
 
@@ -43,7 +43,7 @@ Results follow the **Hedra model ID**, even if you change its seat, alias or tea
 | Undercover | The model’s faction result, plus first-round vote accuracy for citizens who voted |
 | Casino Heist | Race placement in Pick. Sandbox ranks improvement over direct planning and tracks escapes on test patrols. |
 
-**Storage and privacy.** [Live statistics](src/liveStats.ts) stay in the current browser profile under the exact origin. For example, `localhost:5191` and `127.0.0.1:5191` have different histories. Tabs on the same origin share saved results. The app does not upload Hall records to Convex, Hedra or another cloud service. If browser storage is unavailable, new results can last only until the page closes or reloads. Clearing site data removes the local history. Live requests still send the relevant game inputs to Hedra. Optional Lab sync and monitoring have their own settings.
+**Storage and privacy.** [Live statistics](src/liveStats.ts) stay in the current browser profile under the exact origin. For example, `localhost:5191` and `127.0.0.1:5191` have different histories. Tabs on the same origin share saved results. The app does not upload Hall records to Convex, Hedra or another cloud service. If browser storage is unavailable, new results can last only until the page closes or reloads. Clearing site data removes the local history. Live requests still send the relevant game inputs to Hedra. The Lab has its own [storage controls](#verify-convex-scoring-without-a-model-key).
 
 Complete Hedra race receipts that are still in the original browser tab are added to the Hall once on page load. Older chip tickets alone cannot verify model results.
 
@@ -147,11 +147,15 @@ Start a second terminal in this directory and run `npm run dev -- --port 5191 --
 
 ### Verify Convex scoring without a model key
 
-Open [Play](http://127.0.0.1:5191/#play) and [My rounds](http://127.0.0.1:5191/#rounds) in two tabs of the same browser. Check that the Lab footer says **Convex connected**. Make a prediction on a synthetic sample. The second tab should show the scored result without reloading. The server accepts one score per guest and sample. Run `npm test -- tests/store.test.ts -t "Convex functions"` to check scoring, duplicate imports, isolation and publication. The Hall of Fame stays in browser storage even when the Lab is connected.
+1. Open [The hidden face · House B](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#play/demo%3Ahidden-face%3Ahouse-b) in a fresh browser profile. Wait for **Convex connected**, then open [My rounds](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/#rounds) in a second tab in the same profile.
+2. Choose **Regression** in the first tab. In this synthetic example, correct answers fall from 5/5 to 3/5. Both tabs should show **1,020** points and the second tab should list the round without a refresh. Convex scores the first pick once per guest and sample.
+3. Reload or reopen the same case to see the saved result. A different browser profile has its own history. You can run the same check with the [local setup](#start-locally) using the same URL fragments.
 
-On a clean local Convex instance, predicting **Regression** for the synthetic **The hidden face** sample raised the score from 1,000 to 1,020 in both tabs.
+![Hosted Convex Lab with a synthetic prediction worth 20 points](docs/convex-lab.png)
 
-![Local Lab showing Convex connected and a scored synthetic prediction](docs/convex-lab.png)
+**Where records live.** The hosted Lab stores new predictions and validated imports in Convex under a random guest key kept in this browser profile. Remove sensitive information from imports, including error messages. Anyone with the guest key can access that history. Clearing site data loses access. There is no login, cross-device recovery or automatic upload of old browser records. The Hall of Fame stays in this browser. Undercover reviews stay in the tab that played the game.
+
+Choose **Use browser-only history** to [open the original local records](https://24189-agrbns4donht7p3tyd2gpj43qe.instabox.tech/?lab=local#rounds). Switch back with **Use Convex**. The histories stay separate. If the cloud connection drops, scoring and imports pause until it returns. To test the backend locally, run `npm test -- tests/store.test.ts -t "Convex functions"`.
 
 ## What you can measure
 
@@ -179,7 +183,16 @@ The Heist Sandbox comparison requires separate consent and a separate key with s
 
 ### Deploying a hosted build
 
-Run `CASINO_ORIGIN=https://your-exact-host.example sh deploy/build.sh` in a clean checkout after `npm ci`. The HTTPS origin must match the browser exactly, without a trailing slash. The bundle is `output/host/ai-casino.tgz`. Under systemd, install the bundled `dist/` and `server.mjs` in `/opt/ai-casino/current/`, the `origin` file in `/etc/ai-casino/`, and [the unit](deploy/ai-casino.service) in `/etc/systemd/system/`. The unit expects Node 22 or newer at `/usr/local/bin/node`. Use a single process behind HTTPS. The server only serves assets from its build manifest and named game endpoints. The [InstaBox proxy](https://instabox.sh/docs/access/custom-domains) sends its internal loopback host plus the public forwarded host. Both must match the configured site's port and name.
+Use Node 24 and `npm ci` in a clean checkout. For a cloud-backed Lab, select your own Convex project and verify the target with `npx convex deploy --dry-run --codegen disable`. Deploy the functions and build the site with the same public production URL.
+
+```sh
+CASINO_ORIGIN=https://your-exact-host.example npx convex deploy --codegen disable \
+  --cmd-url-env-var-name CASINO_CONVEX_URL --cmd 'sh deploy/build.sh'
+```
+
+Only publish the bundle after the Convex deploy succeeds. If the backend is already deployed, pass its public `https://<deployment>.convex.cloud` origin as `CASINO_CONVEX_URL` directly to the build script. The build pins the browser client and the server’s HTTPS and WebSocket policy to that deployment. Never pass a deployment key to Vite. Omit `CASINO_CONVEX_URL` to build a browser-only Lab, even if the developer has a local `VITE_CONVEX_URL`.
+
+The HTTPS origin must match the browser exactly, without a trailing slash. The bundle is `output/host/ai-casino.tgz`. Under systemd, install the bundled `dist/` and `server.mjs` in `/opt/ai-casino/current/`, the `origin` file in `/etc/ai-casino/`, and [the unit](deploy/ai-casino.service) in `/etc/systemd/system/`. The unit expects Node 22 or newer at `/usr/local/bin/node`. Use a single process behind HTTPS. The server only serves assets from its build manifest and named game endpoints. The [InstaBox proxy](https://instabox.sh/docs/access/custom-domains) sends its internal loopback host plus the public forwarded host. Both must match the configured site's port and name.
 
 The base unit only accepts personal keys. To enable the optional trial, allocate the $0.50 shared budget once from the existing operator ledger, install [the drop-in](deploy/trials.conf) under the service's systemd drop-in directory and provision a root-only chat key at `/etc/ai-casino/trial-key`. Systemd supplies it to the service as a credential. Provision a private, persistent `/var/lib/ai-casino/trials.jsonl` file once in the service state directory. Keep this ledger across upgrades. Never truncate it or run multiple writers. Each entry contains a pseudonymous browser ID, game, round ID, time and maximum estimated spend. No credentials, prompt or response text is stored there. The trial has bounded per-round requests and a one-hour round lifetime. These limits apply per browser. They cannot enforce a quota per person. Disable the trial by removing the drop-in and restarting the service, retaining the ledger.
 
